@@ -171,6 +171,8 @@ export function parseMarkdownToBlocks(
   let codeLang = 'text';
   let codeLines: string[] = [];
 
+  let foundFirstH1 = false;
+
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     if (raw.trim().startsWith('```')) {
@@ -197,8 +199,13 @@ export function parseMarkdownToBlocks(
     const line = raw.trim();
     if (!line) continue;
 
-    if (line.startsWith('# ') && blocks.length === 0 && title === fallbackTitle) {
-      title = line.slice(2).trim() || fallbackTitle;
+    if (line.startsWith('# ') && !foundFirstH1) {
+      foundFirstH1 = true;
+      const h1Text = line.slice(2).trim().replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}]\s+/u, '');
+      if (h1Text) title = h1Text;
+      if (blocks.length > 0) {
+        blocks.push({ id: createId('blk'), type: 'h1', content: line.slice(2).trim() });
+      }
     } else if (line.startsWith('# ')) {
       blocks.push({ id: createId('blk'), type: 'h1', content: line.slice(2).trim() });
     } else if (line.startsWith('## ')) {
@@ -218,6 +225,15 @@ export function parseMarkdownToBlocks(
     } else {
       blocks.push({ id: createId('blk'), type: 'paragraph', content: line });
     }
+  }
+
+  if (inCode && codeLines.length > 0) {
+    blocks.push({
+      id: createId('blk'),
+      type: 'code',
+      lang: codeLang,
+      content: codeLines.join('\n'),
+    });
   }
 
   if (blocks.length === 0) {

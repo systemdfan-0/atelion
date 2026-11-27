@@ -32,6 +32,7 @@ import {
   getNoteDisplayTitle,
 } from '../lib/rag';
 import { parseMarkdownToBlocks } from '../lib/share';
+import { exportTextFile } from '../lib/fileTransfer';
 import { THEME_I18N, useStrings } from '../lib/i18n';
 import { ArtCanvas } from './ArtCanvas';
 import { BlockItem } from './BlockItem';
@@ -287,13 +288,15 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
       else lines.push(b.content);
       lines.push('');
     }
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(note.title || 'note').toLowerCase().replace(/\s+/g, '-')}.md`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const safeSlug =
+      (note.title || 'note')
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '-')
+        .replace(/^-+|-+$/g, '') || 'note';
+    exportTextFile(`${safeSlug}.md`, lines.join('\n'), 'text/markdown;charset=utf-8').catch(
+      () => undefined
+    );
   };
 
   const useCustomBanner = profile.bannerStyle === 'custom' && Boolean(profile.bannerImage);

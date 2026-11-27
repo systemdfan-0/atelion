@@ -1,19 +1,41 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
+  Database,
+  Download,
+  FileText,
   FolderOpen,
   Globe,
   Image as ImageIcon,
   Plug,
   Sparkles,
   Trash2,
+  Upload,
   User,
   X,
 } from 'lucide-react';
-import type { Locale, ThemeId, UserProfile } from '../types';
+import type { Locale, NotePage, ThemeId, UserProfile } from '../types';
 import { THEME_LIST } from '../themes/artThemes';
 import { THEME_I18N, useStrings } from '../lib/i18n';
+import type { WorkspaceState } from '../lib/storage';
+import {
+  buildBackupPayload,
+  exportTextFile,
+  formatLocalDateStamp,
+  parseAndValidateBackup,
+  parseMarkdownFilesToNotes,
+  type AtelionBackupFileV1,
+} from '../lib/fileTransfer';
+import { Capacitor } from '@capacitor/core';
 import { ArtCanvas } from './ArtCanvas';
+
+// В Android WebView Capacitor превращает accept в фильтр MIME, а .json/.md из
+// мессенджеров и облаков часто приходят как application/octet-stream и становятся
+// недоступны в системном пикере. На нативной платформе разрешаем любой файл и
+// проверяем содержимое сами.
+const IS_NATIVE = Capacitor.isNativePlatform();
+const BACKUP_ACCEPT = IS_NATIVE ? undefined : '.json,application/json';
+const MARKDOWN_ACCEPT = IS_NATIVE ? undefined : '.md,.markdown,.txt,text/markdown,text/plain';
 
 const AVATAR_EMOJIS = ['🪶', '🎨', '🦊', '🌿', '🌌', '🧠', '⚡', '☕', '🦉', '🌊'];
 
@@ -28,6 +50,9 @@ interface ProfileModalProps {
   showCover: boolean;
   onToggleCover: () => void;
   onOpenThemes: () => void;
+  workspace: WorkspaceState;
+  onRestoreBackup: (incoming: WorkspaceState, mode: 'replace' | 'merge') => void;
+  onImportMarkdownNotes: (importedNotes: NotePage[]) => void;
 }
 
 async function resizeImageToDataUrl(file: File, maxW: number, maxH: number): Promise<string> {
@@ -56,13 +81,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   showCover,
   onToggleCover,
   onOpenThemes,
+  workspace,
+  onRestoreBackup,
+  onImportMarkdownNotes,
 }) => {
   const s = useStrings(locale);
   const [vaultDir, setVaultDir] = useState('');
   const [bindStatus, setBindStatus] = useState('');
+  const [pendingBackup, setPendingBackup] = useState<AtelionBackupFileV1 | null>(null);
+  const [dataNotice, setDataNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setPendingBackup(null);
+      setDataNotice(null);
+      return;
+    }
     if (window.atelionDesktop) {
       window.atelionDesktop.getVaultInfo().then((info) => setVaultDir(info.vaultDir));
     }
@@ -320,7 +354,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </div>
 
           {isDesktop && (
-            <div style={{ padding: 14, borderRadius: 16, background: 'var(--surface-primary)', border: '1px solid var(--border-soft)' }}>
+            <div style={{ padding: 14, borderRadius: 16, background: 'var(--surface-primary)', border: '1px solid var(--border-soft)', marginBottom: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                 <Plug size={16} style={{ color: 'var(--accent)' }} />
                 <span style={{ fontWeight: 700, fontSize: 14 }}>{s.desktopBridgeTitle}</span>
@@ -386,6 +420,186 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               )}
             </div>
           )}
+
+          {/* Stage 1: Data — Backup, Restore & Markdown Import */}
+          <div
+            style={{
+              padding: 14,
+              borderRadius: 16,
+              background: 'var(--surface-primary)',
+              border: '1px solid var(--border-soft)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <Database size={16} style={{ color: 'var(--accent)' }} />
+              <span style={{ fontWeight: 700, fontSize: 14 }}>{s.dataSectionTitle}</span>
+            </div>
+            <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)', margin: '0 0 11px' }}>
+              {s.dataSectionDesc}
+            </p>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ height: 35, fontSize: 12.5 }}
+                onClick={async () => {
+                  try {
+                    const payload = buildBackupPayload(workspace);
+                    const filename = `atelion-backup-${formatLocalDateStamp()}.atelion.json`;
+                    await exportTextFile(
+                      filename,
+                      JSON.stringify(payload, null, 2),
+                      'application/json;charset=utf-8'
+                    );
+                    setDataNotice({ kind: 'ok', text: `${s.backupExportDone} (${filename})` });
+                  } catch (err) {
+                    setDataNotice({
+                      kind: 'err',
+                      text: err instanceof Error ? err.message : String(err),
+                    });
+                  }
+                }}
+              >
+                <Download size={14} style={{ color: 'var(--accent)' }} />
+                <span>{s.backupExportBtn}</span>
+              </button>
+
+              <label className="icon-btn" style={{ height: 35, fontSize: 12.5, cursor: 'pointer' }}>
+                <Upload size={14} style={{ color: 'var(--accent)' }} />
+                <span>{s.backupRestoreBtn}</span>
+                <input
+                  type="file"
+                  accept={BACKUP_ACCEPT}
+                  style={{ display: 'none' }}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    let text: string;
+                    try {
+                      text = await file.text();
+                    } catch {
+                      setPendingBackup(null);
+                      setDataNotice({ kind: 'err', text: s.backupReadError });
+                      return;
+                    }
+                    const validated = parseAndValidateBackup(text, locale);
+                    if (!validated.ok) {
+                      setPendingBackup(null);
+                      setDataNotice({ kind: 'err', text: validated.error });
+                      return;
+                    }
+                    setDataNotice(null);
+                    setPendingBackup(validated.data);
+                  }}
+                />
+              </label>
+
+              <label className="icon-btn" style={{ height: 35, fontSize: 12.5, cursor: 'pointer' }}>
+                <FileText size={14} style={{ color: 'var(--accent)' }} />
+                <span>{s.markdownImportBtn}</span>
+                <input
+                  type="file"
+                  multiple
+                  accept={MARKDOWN_ACCEPT}
+                  style={{ display: 'none' }}
+                  onChange={async (e) => {
+                    const files = e.target.files;
+                    if (!files || files.length === 0) return;
+                    try {
+                      const imported = await parseMarkdownFilesToNotes(files, activeThemeId);
+                      e.target.value = '';
+                      if (imported.length > 0) {
+                        onImportMarkdownNotes(imported);
+                        setDataNotice({
+                          kind: 'ok',
+                          text: `${s.markdownImportedStatus} ${imported.length}`,
+                        });
+                      } else {
+                        setDataNotice({ kind: 'err', text: s.markdownNothingImported });
+                      }
+                    } catch (err) {
+                      e.target.value = '';
+                      setDataNotice({
+                        kind: 'err',
+                        text: err instanceof Error ? err.message : String(err),
+                      });
+                    }
+                  }}
+                />
+              </label>
+            </div>
+
+            {pendingBackup && (
+              <div
+                style={{
+                  marginTop: 11,
+                  padding: '11px 12px',
+                  borderRadius: 13,
+                  background: 'var(--surface-elevated)',
+                  border: '1px solid var(--accent)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div style={{ fontSize: 12.5, fontWeight: 600 }}>
+                  {s.backupRestorePrompt}{' '}
+                  <span style={{ color: 'var(--ink-muted)', fontWeight: 500 }}>
+                    ({s.backupNotesCount} {pendingBackup.workspace.notes.length})
+                  </span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+                  <button
+                    type="button"
+                    className="icon-btn primary"
+                    style={{ height: 32, fontSize: 12.5 }}
+                    onClick={() => {
+                      onRestoreBackup(pendingBackup.workspace, 'replace');
+                      setPendingBackup(null);
+                      setDataNotice({ kind: 'ok', text: s.backupRestoredReplace });
+                    }}
+                  >
+                    {s.backupReplaceAll}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ height: 32, fontSize: 12.5 }}
+                    onClick={() => {
+                      onRestoreBackup(pendingBackup.workspace, 'merge');
+                      setPendingBackup(null);
+                      setDataNotice({ kind: 'ok', text: s.backupRestoredMerge });
+                    }}
+                  >
+                    {s.backupMergeAdd}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn ghost"
+                    style={{ height: 32, fontSize: 12 }}
+                    onClick={() => setPendingBackup(null)}
+                  >
+                    {s.backupCancel}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {dataNotice && (
+              <div
+                style={{
+                  marginTop: 9,
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  color: dataNotice.kind === 'err' ? '#c43e33' : 'var(--accent)',
+                }}
+              >
+                {dataNotice.text}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

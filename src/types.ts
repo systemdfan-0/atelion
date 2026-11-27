@@ -30,6 +30,7 @@ export interface Block {
   details?: string;
   icon?: string;
   lang?: string;
+  rows?: string[][];
 }
 
 export interface AILayerNote {

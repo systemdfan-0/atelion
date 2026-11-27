@@ -11,7 +11,8 @@ import {
 import type { NotePage, SparkItem, ThemeId, UserProfile, ViewMode } from './types';
 import { ART_THEMES } from './themes/artThemes';
 import { createStarterNotes, DEFAULT_PROFILE } from './lib/seedNotes';
-import { createId, loadWorkspace, saveWorkspace } from './lib/storage';
+import { createId, loadWorkspace, saveWorkspace, type WorkspaceState } from './lib/storage';
+import { mergeBackupIntoWorkspace } from './lib/fileTransfer';
 import { initModelBridge } from './lib/aiClient';
 import { THEME_I18N, useStrings } from './lib/i18n';
 import { getNoteDisplayTitle } from './lib/rag';
@@ -358,6 +359,35 @@ export function App() {
     window.setTimeout(() => setLinkCopiedToast(false), 2600);
   }, [activeNote, profile.name, themeId]);
 
+  const handleRestoreBackup = useCallback(
+    (incoming: WorkspaceState, mode: 'replace' | 'merge') => {
+      if (mode === 'replace') {
+        setProfile(incoming.profile);
+        setNotes(incoming.notes);
+        setSparks(incoming.sparks);
+        setActiveNoteId(incoming.activeNoteId);
+        setThemeId(incoming.themeId);
+        setShowCover(incoming.showCover);
+        setViewMode('editor');
+        return;
+      }
+      const merged = mergeBackupIntoWorkspace(
+        { profile, notes, sparks, activeNoteId, themeId, showCover },
+        incoming
+      );
+      setNotes(merged.notes);
+      setSparks(merged.sparks);
+    },
+    [profile, notes, sparks, activeNoteId, themeId, showCover]
+  );
+
+  const handleImportMarkdownNotes = useCallback((importedNotes: NotePage[]) => {
+    if (importedNotes.length === 0) return;
+    setNotes((prev) => [...importedNotes, ...prev]);
+    setActiveNoteId(importedNotes[0].id);
+    setViewMode('editor');
+  }, []);
+
   if (readOnlyDoc) {
     return (
       <ReadOnlyNoteView
@@ -572,6 +602,9 @@ export function App() {
         showCover={showCover}
         onToggleCover={() => setShowCover((s) => !s)}
         onOpenThemes={() => setThemeModalOpen(true)}
+        workspace={{ profile, notes, sparks, activeNoteId, themeId, showCover }}
+        onRestoreBackup={handleRestoreBackup}
+        onImportMarkdownNotes={handleImportMarkdownNotes}
       />
 
       <ThemeGalleryModal
