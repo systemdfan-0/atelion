@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Orbit, Palette, Plus, Search, Sparkles, User } from 'lucide-react';
-import type { NotePage, ThemeId, ViewMode } from '../types';
+import type { Locale, NotePage, ThemeId, ViewMode } from '../types';
 import { THEME_LIST } from '../themes/artThemes';
+import { THEME_I18N, useStrings } from '../lib/i18n';
+import { getNoteDisplayTitle } from '../lib/rag';
 
 interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  locale: Locale;
   notes: NotePage[];
   onSelectNote: (id: string) => void;
   onCreateNote: () => void;
@@ -18,6 +21,7 @@ interface CommandPaletteProps {
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   open,
   onClose,
+  locale,
   notes,
   onSelectNote,
   onCreateNote,
@@ -26,6 +30,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenAI,
   onOpenProfile,
 }) => {
+  const s = useStrings(locale);
   const [query, setQuery] = useState('');
 
   useEffect(() => {
@@ -44,16 +49,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   if (!open) return null;
 
   const q = query.trim().toLowerCase();
-  const matchedNotes = notes.filter(
-    (n) =>
+  const matchedNotes = notes
+    .filter((n) => !n.trashed)
+    .filter(
+      (n) =>
+        !q ||
+        getNoteDisplayTitle(n, locale).toLowerCase().includes(q) ||
+        n.tags.some((t) => t.toLowerCase().includes(q)) ||
+        n.blocks.some((b) => b.content.toLowerCase().includes(q))
+    );
+  const matchedThemes = THEME_LIST.filter((t) => {
+    const loc = THEME_I18N[locale][t.id];
+    return (
       !q ||
-      n.title.toLowerCase().includes(q) ||
-      n.tags.some((t) => t.toLowerCase().includes(q)) ||
-      n.blocks.some((b) => b.content.toLowerCase().includes(q))
-  );
-  const matchedThemes = THEME_LIST.filter(
-    (t) => !q || t.name.toLowerCase().includes(q) || t.subtitle.toLowerCase().includes(q)
-  );
+      loc.name.toLowerCase().includes(q) ||
+      loc.subtitle.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -61,7 +73,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="Поиск и команды"
+        aria-label={s.search}
         style={{ width: 'min(540px, 100%)', padding: 14 }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -82,14 +94,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск по заметкам, #тегам, темам и командам…"
-            style={{
-              flex: 1,
-              border: 0,
-              background: 'transparent',
-              outline: 'none',
-              fontSize: 14.5,
-            }}
+            placeholder={s.searchPlaceholder}
+            style={{ flex: 1, border: 0, background: 'transparent', outline: 'none', fontSize: 14.5 }}
           />
           <span className="kbd-chip">Esc</span>
         </div>
@@ -103,7 +109,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               onClose();
             }}
           >
-            <Plus size={16} /> <b>Новая заметка</b>
+            <Plus size={16} /> <b>{s.newNote}</b>
           </button>
           <button
             type="button"
@@ -113,7 +119,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               onClose();
             }}
           >
-            <Sparkles size={16} /> <b>Открыть помощника Ательер</b>
+            <Sparkles size={16} /> <b>{s.atelierTab}</b>
           </button>
           <button
             type="button"
@@ -123,7 +129,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               onClose();
             }}
           >
-            <Orbit size={16} /> <span>Солнечная система знаний</span>
+            <Orbit size={16} /> <span>{s.orbitTitle}</span>
           </button>
           <button
             type="button"
@@ -133,12 +139,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               onClose();
             }}
           >
-            <User size={16} /> <span>Профиль, баннер и плагин ИИ</span>
+            <User size={16} /> <span>{s.profileModalTitle}</span>
           </button>
 
           {matchedNotes.length > 0 && (
             <div style={{ padding: '8px 10px 4px', fontSize: 11, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>
-              Заметки
+              {s.notesHeading}
             </div>
           )}
           {matchedNotes.map((n) => (
@@ -152,7 +158,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               }}
             >
               <span>{n.icon}</span>
-              <span style={{ flex: 1 }}>{n.title}</span>
+              <span style={{ flex: 1 }}>{getNoteDisplayTitle(n, locale)}</span>
               <span style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
                 {n.tags.map((t) => `#${t}`).join(' ')}
               </span>
@@ -161,7 +167,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
           {matchedThemes.length > 0 && (
             <div style={{ padding: '8px 10px 4px', fontSize: 11, fontWeight: 700, color: 'var(--ink-muted)', textTransform: 'uppercase' }}>
-              Картины и темы
+              {s.allThemes}
             </div>
           )}
           {matchedThemes.map((t) => (
@@ -175,7 +181,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               }}
             >
               <Palette size={15} />
-              <span>{t.name}</span>
+              <span>{THEME_I18N[locale][t.id].name}</span>
             </button>
           ))}
         </div>

@@ -6,6 +6,8 @@ export type ThemeId =
   | 'matisse'
   | 'nordic';
 
+export type Locale = 'ru' | 'en';
+
 export type BlockType =
   | 'paragraph'
   | 'h1'
@@ -30,16 +32,31 @@ export interface Block {
   lang?: string;
 }
 
+export interface AILayerNote {
+  content: string;
+  updatedAt: number;
+  collapsed?: boolean;
+}
+
 export interface NotePage {
   id: string;
   title: string;
   icon: string;
   parentId: string | null;
+  folder?: string;
   tags: string[];
   pinned: boolean;
+  trashed?: boolean;
   coverArt?: ThemeId | 'custom' | 'none';
+  aiLayer?: AILayerNote;
   blocks: Block[];
   updatedAt: number;
+  createdAt: number;
+}
+
+export interface SparkItem {
+  id: string;
+  text: string;
   createdAt: number;
 }
 
@@ -49,6 +66,7 @@ export interface UserProfile {
   name: string;
   email?: string;
   bio?: string;
+  language: Locale;
   avatarEmoji: string;
   avatarImage?: string;
   bannerStyle: ThemeId | 'minimal' | 'custom';

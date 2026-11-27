@@ -1,8 +1,8 @@
 {
   "name": "atelion",
   "productName": "Atelion",
-  "version": "2.0.0",
-  "description": "Ателион (Atelion) — лёгкая мастерская заметок, солнечной системы знаний и модели Ательер",
+  "version": "3.0.0",
+  "description": "Atelion — artistic local-first workspace for notes, semantic orbit & lightweight bilingual AI",
   "author": "Atelion Studio",
   "private": true,
   "type": "module",

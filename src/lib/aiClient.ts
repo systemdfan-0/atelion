@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { ModelDownloadState, NotePage } from '../types';
+import type { Locale, ModelDownloadState, NotePage } from '../types';
 import { ATELIER_FALLBACK_URL, ATELIER_MODEL_URL } from './seedNotes';
 import { searchKnowledgeBase } from './rag';
 import {
@@ -19,8 +19,16 @@ interface AndroidDownloadStatus {
   modelPath?: string;
 }
 
+interface AndroidChunkResult {
+  data: string;
+  bytesRead: number;
+  total: number;
+  eof: boolean;
+}
+
 interface AtelierDownloadNativePlugin {
   getStatus(): Promise<AndroidDownloadStatus>;
+  readModelChunk(opts: { offset: number; length: number }): Promise<AndroidChunkResult>;
   startDownload(opts: { url: string }): Promise<void>;
   cancelDownload(): Promise<void>;
   deleteModel(): Promise<void>;
@@ -81,6 +89,38 @@ function getOrCreateWorker(): Worker {
   return worker;
 }
 
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+/** Read model cleanly from Android internal files via chunked JNI bridge (bypasses WebView fetch blocks) */
+async function readAndroidModelBuffer(): Promise<ArrayBuffer | null> {
+  if (!AndroidDownload) return null;
+  const st = await AndroidDownload.getStatus();
+  if (!st.installed || st.sizeBytes <= 0) return null;
+
+  const full = new Uint8Array(st.sizeBytes);
+  let offset = 0;
+  const chunkLen = 524288; // 512 KB per bridge call
+  while (offset < st.sizeBytes) {
+    const res = await AndroidDownload.readModelChunk({ offset, length: chunkLen });
+    if (res.data) {
+      const part = decodeBase64ToBytes(res.data);
+      full.set(part, offset);
+      offset += part.byteLength;
+    } else {
+      break;
+    }
+    if (res.eof) break;
+  }
+  return full.buffer;
+}
+
 async function hydrateWorkerFromDisk(): Promise<void> {
   if (state.loadedInMemory) return;
   if (workerReadyPromise) return workerReadyPromise;
@@ -90,20 +130,17 @@ async function hydrateWorkerFromDisk(): Promise<void> {
     let buffer: ArrayBuffer | null = null;
 
     if (backend === 'electron') {
-      const res = await fetch('atelion://app/_local_model/atelier-v1.bin');
+      const res = await fetch('atelion://app/_local_model/atelier-v3.bin');
       if (res.ok) buffer = await res.arrayBuffer();
-    } else if (backend === 'android' && AndroidDownload) {
-      const st = await AndroidDownload.getStatus();
-      if (st.installed && st.modelPath) {
-        const src = Capacitor.convertFileSrc(st.modelPath);
-        const res = await fetch(src);
-        if (res.ok) buffer = await res.arrayBuffer();
-      }
+    } else if (backend === 'android') {
+      buffer = await readAndroidModelBuffer();
     } else {
       buffer = await loadModelBuffer();
     }
 
-    if (!buffer) return;
+    if (!buffer || buffer.byteLength < 100000) {
+      throw new Error('Файл модели повреждён или не найден');
+    }
 
     await new Promise<void>((resolve, reject) => {
       const w = getOrCreateWorker();
@@ -155,20 +192,13 @@ export async function initModelBridge(): Promise<ModelDownloadState> {
             totalBytes: ev.sizeBytes,
             error: undefined,
           });
-          hydrateWorkerFromDisk().catch(() => undefined);
+          hydrateWorkerFromDisk().catch((err) =>
+            notify({ error: err instanceof Error ? err.message : String(err) })
+          );
         } else if (ev.state === 'cancelled') {
-          notify({
-            status: 'not_installed',
-            progress: 0,
-            downloadedBytes: 0,
-            totalBytes: 0,
-            error: undefined,
-          });
+          notify({ status: 'not_installed', progress: 0, downloadedBytes: 0, totalBytes: 0, error: undefined });
         } else if (ev.state === 'error') {
-          notify({
-            status: 'error',
-            error: ev.error || 'Ошибка загрузки',
-          });
+          notify({ status: 'error', error: ev.error || 'Download error' });
         }
       });
     } else if (backend === 'android' && AndroidDownload) {
@@ -190,26 +220,18 @@ export async function initModelBridge(): Promise<ModelDownloadState> {
             totalBytes: ev.total,
             error: undefined,
           });
-          hydrateWorkerFromDisk().catch(() => undefined);
+          hydrateWorkerFromDisk().catch((err) =>
+            notify({ error: err instanceof Error ? err.message : String(err) })
+          );
         } else if (ev.state === 'cancelled') {
-          notify({
-            status: 'not_installed',
-            progress: 0,
-            downloadedBytes: 0,
-            totalBytes: 0,
-            error: undefined,
-          });
+          notify({ status: 'not_installed', progress: 0, downloadedBytes: 0, totalBytes: 0, error: undefined });
         } else if (ev.state === 'error') {
-          notify({
-            status: 'error',
-            error: ev.error || 'Ошибка фоновой загрузки',
-          });
+          notify({ status: 'error', error: ev.error || 'Download error' });
         }
       });
     }
   }
 
-  // Refresh current status from native storage/service (critical after returning from Android home screen)
   if (backend === 'electron' && window.atelionDesktop) {
     const st = await window.atelionDesktop.getModelStatus();
     notify({
@@ -220,9 +242,7 @@ export async function initModelBridge(): Promise<ModelDownloadState> {
       sizeBytes: st.sizeBytes,
       error: st.error || undefined,
     });
-    if (st.installed) {
-      hydrateWorkerFromDisk().catch(() => undefined);
-    }
+    if (st.installed) hydrateWorkerFromDisk().catch(() => undefined);
   } else if (backend === 'android' && AndroidDownload) {
     const st = await AndroidDownload.getStatus();
     notify({
@@ -232,9 +252,7 @@ export async function initModelBridge(): Promise<ModelDownloadState> {
       totalBytes: st.total,
       sizeBytes: st.sizeBytes,
     });
-    if (st.installed) {
-      hydrateWorkerFromDisk().catch(() => undefined);
-    }
+    if (st.installed) hydrateWorkerFromDisk().catch(() => undefined);
   } else {
     const buf = await loadModelBuffer();
     if (buf && buf.byteLength > 100000) {
@@ -259,39 +277,29 @@ export async function startModelDownload(): Promise<void> {
 
   const localDevUrl =
     typeof window !== 'undefined' && window.location.hostname === 'localhost' && backend === 'web'
-      ? './models/atelier-v1.bin'
+      ? './models/atelier-v3.bin'
       : ATELIER_MODEL_URL;
 
   if (backend === 'electron' && window.atelionDesktop) {
     await window.atelionDesktop.startModelDownload(ATELIER_MODEL_URL);
     return;
   }
-
   if (backend === 'android' && AndroidDownload) {
     await AndroidDownload.startDownload({ url: ATELIER_MODEL_URL });
     return;
   }
 
-  // Web/PWA stream downloader
   webAbort = new AbortController();
   try {
     let res = await fetch(localDevUrl, { signal: webAbort.signal }).catch(() => null);
-    if (!res || !res.ok) {
-      res = await fetch(ATELIER_FALLBACK_URL, { signal: webAbort.signal });
-    }
+    if (!res || !res.ok) res = await fetch(ATELIER_FALLBACK_URL, { signal: webAbort.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const total = Number(res.headers.get('content-length') || 0);
     if (!res.body) {
       const buf = await res.arrayBuffer();
       await saveModelBuffer(buf);
-      notify({
-        status: 'ready',
-        progress: 100,
-        sizeBytes: buf.byteLength,
-        downloadedBytes: buf.byteLength,
-        totalBytes: buf.byteLength,
-      });
+      notify({ status: 'ready', progress: 100, sizeBytes: buf.byteLength, downloadedBytes: buf.byteLength, totalBytes: buf.byteLength });
       await hydrateWorkerFromDisk();
       return;
     }
@@ -306,12 +314,7 @@ export async function startModelDownload(): Promise<void> {
         chunks.push(value);
         received += value.byteLength;
         const pct = total > 0 ? Math.min(99, Math.round((received * 100) / total)) : 0;
-        notify({
-          status: 'downloading',
-          progress: pct,
-          downloadedBytes: received,
-          totalBytes: total,
-        });
+        notify({ status: 'downloading', progress: pct, downloadedBytes: received, totalBytes: total });
       }
     }
 
@@ -322,28 +325,13 @@ export async function startModelDownload(): Promise<void> {
       offset += c.byteLength;
     }
     await saveModelBuffer(combined.buffer);
-    notify({
-      status: 'ready',
-      progress: 100,
-      sizeBytes: received,
-      downloadedBytes: received,
-      totalBytes: received,
-    });
+    notify({ status: 'ready', progress: 100, sizeBytes: received, downloadedBytes: received, totalBytes: received });
     await hydrateWorkerFromDisk();
   } catch (err) {
     if ((err as Error).name === 'AbortError') {
-      notify({
-        status: 'not_installed',
-        progress: 0,
-        downloadedBytes: 0,
-        totalBytes: 0,
-        error: undefined,
-      });
+      notify({ status: 'not_installed', progress: 0, downloadedBytes: 0, totalBytes: 0, error: undefined });
     } else {
-      notify({
-        status: 'error',
-        error: err instanceof Error ? err.message : 'Ошибка скачивания модели',
-      });
+      notify({ status: 'error', error: err instanceof Error ? err.message : 'Download error' });
     }
   } finally {
     webAbort = null;
@@ -359,20 +347,12 @@ export async function cancelModelDownload(): Promise<void> {
   } else if (webAbort) {
     webAbort.abort();
   }
-  notify({
-    status: 'not_installed',
-    progress: 0,
-    downloadedBytes: 0,
-    totalBytes: 0,
-    error: undefined,
-  });
+  notify({ status: 'not_installed', progress: 0, downloadedBytes: 0, totalBytes: 0, error: undefined });
 }
 
 export async function removeInstalledModel(): Promise<void> {
   const backend = getBackend();
-  if (worker) {
-    worker.postMessage({ type: 'unload' });
-  }
+  if (worker) worker.postMessage({ type: 'unload' });
   if (backend === 'electron' && window.atelionDesktop) {
     await window.atelionDesktop.deleteModel();
   } else if (backend === 'android' && AndroidDownload) {
@@ -393,6 +373,7 @@ export async function removeInstalledModel(): Promise<void> {
 
 export async function askAtelier(opts: {
   prompt: string;
+  locale: Locale;
   currentNote: NotePage;
   allNotes: NotePage[];
 }): Promise<{
@@ -402,7 +383,10 @@ export async function askAtelier(opts: {
 }> {
   if (state.status !== 'ready') {
     return {
-      text: 'Модель **Ательер** ещё не установлена. Нажми **«Установить модель»** выше — загрузка продолжится даже если свернуть приложение.',
+      text:
+        opts.locale === 'en'
+          ? 'Atelier model is not installed yet. Tap «Install Atelier Model» above.'
+          : 'Модель **Ательер** ещё не установлена. Нажми **«Установить модель Ательер»** выше.',
       sources: [],
       capabilityLimited: true,
     };
@@ -419,9 +403,15 @@ export async function askAtelier(opts: {
   const w = getOrCreateWorker();
 
   const workerResult = await new Promise<{ text: string; capabilityLimited: boolean }>(
-    (resolve) => {
+    (resolve, reject) => {
+      const timer = setTimeout(() => {
+        w.removeEventListener('message', onMsg);
+        reject(new Error(opts.locale === 'en' ? 'Worker timeout' : 'Таймаут модели'));
+      }, 15000);
+
       const onMsg = (e: MessageEvent) => {
         if (e.data?.type === 'result' && e.data?.requestId === requestId) {
+          clearTimeout(timer);
           w.removeEventListener('message', onMsg);
           resolve({
             text: String(e.data.text || ''),
@@ -433,6 +423,7 @@ export async function askAtelier(opts: {
       w.postMessage({
         type: 'generate',
         requestId,
+        locale: opts.locale,
         prompt: opts.prompt,
         noteTitle: opts.currentNote.title,
         noteLines,

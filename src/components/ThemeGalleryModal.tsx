@@ -1,12 +1,14 @@
 import React, { useEffect } from 'react';
 import { Check, Palette, X } from 'lucide-react';
-import type { ThemeId } from '../types';
+import type { Locale, ThemeId } from '../types';
 import { THEME_LIST } from '../themes/artThemes';
+import { THEME_I18N, useStrings } from '../lib/i18n';
 import { ArtCanvas } from './ArtCanvas';
 
 interface ThemeGalleryModalProps {
   open: boolean;
   onClose: () => void;
+  locale: Locale;
   activeThemeId: ThemeId;
   showCover: boolean;
   onSelectTheme: (id: ThemeId) => void;
@@ -16,11 +18,14 @@ interface ThemeGalleryModalProps {
 export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
   open,
   onClose,
+  locale,
   activeThemeId,
   showCover,
   onSelectTheme,
   onToggleCover,
 }) => {
+  const s = useStrings(locale);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -38,7 +43,7 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="Галерея холстов и пейзажей"
+        aria-label={s.themesTitle}
         style={{ width: 'min(760px, 100%)' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -54,11 +59,9 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
             <Palette size={20} style={{ color: 'var(--accent)' }} />
             <div>
               <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 26 }}>
-                Галерея холстов и пейзажей
+                {s.themesTitle}
               </h3>
-              <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>
-                Каждая тема рисуется живым полотном с мягкой палитрой
-              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>{s.themesSub}</div>
             </div>
           </div>
 
@@ -78,7 +81,7 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
           }}
         >
           <input type="checkbox" checked={showCover} onChange={onToggleCover} />
-          <span>Показывать художественную обложку вверху каждой заметки</span>
+          <span>{s.showCoverLabel}</span>
         </label>
 
         <div
@@ -90,6 +93,7 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
         >
           {THEME_LIST.map((t) => {
             const isSelected = t.id === activeThemeId;
+            const loc = THEME_I18N[locale][t.id];
             return (
               <button
                 key={t.id}
@@ -100,12 +104,9 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
                   padding: 0,
                   borderRadius: 18,
                   overflow: 'hidden',
-                  border: isSelected
-                    ? '2px solid var(--accent)'
-                    : '1px solid var(--border-soft)',
+                  border: isSelected ? '2px solid var(--accent)' : '1px solid var(--border-soft)',
                   background: 'var(--surface-primary)',
                   boxShadow: isSelected ? 'var(--shadow-ambient)' : 'none',
-                  transition: 'transform 0.2s var(--ease-soft)',
                 }}
               >
                 <div style={{ height: 106, position: 'relative' }}>
@@ -130,18 +131,11 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
                   )}
                 </div>
                 <div style={{ padding: '10px 12px 12px' }}>
-                  <div
-                    style={{
-                      fontFamily: 'var(--font-display)',
-                      fontSize: 19,
-                      fontWeight: 700,
-                      lineHeight: 1.15,
-                    }}
-                  >
-                    {t.name}
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 700, lineHeight: 1.15 }}>
+                    {loc?.name || t.name}
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 3 }}>
-                    {t.subtitle}
+                    {loc?.subtitle || t.subtitle}
                   </div>
                   <div style={{ display: 'flex', gap: 5, marginTop: 8 }}>
                     {t.palettePreview.map((hex) => (

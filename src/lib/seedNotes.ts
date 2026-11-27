@@ -1,31 +1,34 @@
-import type { NotePage, UserProfile } from '../types';
+import type { Locale, NotePage, UserProfile } from '../types';
+import { detectSystemLocale } from './i18n';
 
 export const ATELIER_MODEL_URL =
-  'https://systemdfan-0.github.io/atelion/models/atelier-v1.bin';
+  'https://systemdfan-0.github.io/atelion/models/atelier-v3.bin';
 
 export const ATELIER_FALLBACK_URL =
-  'https://github.com/systemdfan-0/atelion/releases/download/v2.0.0/atelier-v1.bin';
+  'https://github.com/systemdfan-0/atelion/releases/download/v3.0.0/atelier-v3.bin';
 
 export const PUBLIC_READER_BASE = 'https://systemdfan-0.github.io/atelion/';
 
 export const DEFAULT_PROFILE: UserProfile = {
   name: '',
   email: '',
-  bio: 'Мастерская заметок и идей',
+  bio: '',
+  language: detectSystemLocale(),
   avatarEmoji: '🪶',
   bannerStyle: 'picasso',
   onboarded: false,
 };
 
-export function createStarterNotes(): NotePage[] {
+export function createStarterNotes(locale: Locale = detectSystemLocale()): NotePage[] {
   const now = Date.now();
   return [
     {
       id: 'note_start',
-      title: 'Первая заметка',
+      title: locale === 'en' ? 'First Note' : 'Первая заметка',
       icon: '🪶',
       parentId: null,
-      tags: ['старт'],
+      folder: locale === 'en' ? 'Inbox' : 'Входящие',
+      tags: [],
       pinned: true,
       coverArt: 'picasso',
       createdAt: now,

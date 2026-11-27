@@ -8,11 +8,13 @@ import {
   Palette,
   Sparkles,
 } from 'lucide-react';
-import type { NotePage, ThemeId, UserProfile, ViewMode } from './types';
+import type { NotePage, SparkItem, ThemeId, UserProfile, ViewMode } from './types';
 import { ART_THEMES } from './themes/artThemes';
 import { createStarterNotes, DEFAULT_PROFILE } from './lib/seedNotes';
 import { createId, loadWorkspace, saveWorkspace } from './lib/storage';
 import { initModelBridge } from './lib/aiClient';
+import { THEME_I18N, useStrings } from './lib/i18n';
+import { getNoteDisplayTitle } from './lib/rag';
 import {
   decodeReadNoteFromHash,
   encodeNoteToReadUrl,
@@ -31,7 +33,8 @@ import { ReadOnlyNoteView } from './components/ReadOnlyNoteView';
 
 export function App() {
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
-  const [notes, setNotes] = useState<NotePage[]>(createStarterNotes);
+  const [notes, setNotes] = useState<NotePage[]>(() => createStarterNotes(DEFAULT_PROFILE.language));
+  const [sparks, setSparks] = useState<SparkItem[]>([]);
   const [activeNoteId, setActiveNoteId] = useState<string>('note_start');
   const [themeId, setThemeId] = useState<ThemeId>('picasso');
   const [showCover, setShowCover] = useState(true);
@@ -55,7 +58,9 @@ export function App() {
   const saveTimerRef = useRef<number | undefined>(undefined);
   const vaultSyncTimerRef = useRef<number | undefined>(undefined);
 
-  // Hydrate workspace, model bridge, and optional #read= link
+  const locale = profile.language || 'ru';
+  const s = useStrings(locale);
+
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -68,6 +73,9 @@ export function App() {
           setNotes(saved.notes);
           const validActive = saved.notes.some((n) => n.id === saved.activeNoteId);
           setActiveNoteId(validActive ? saved.activeNoteId! : saved.notes[0].id);
+        }
+        if (Array.isArray(saved.sparks)) {
+          setSparks(saved.sparks);
         }
         if (saved.themeId && ART_THEMES[saved.themeId]) {
           setThemeId(saved.themeId);
@@ -84,9 +92,7 @@ export function App() {
         window.location.hash.startsWith('#share=')
       ) {
         const decoded = await decodeReadNoteFromHash(window.location.hash);
-        if (mounted && decoded) {
-          setReadOnlyDoc(decoded);
-        }
+        if (mounted && decoded) setReadOnlyDoc(decoded);
       }
     })();
 
@@ -115,29 +121,25 @@ export function App() {
     };
   }, []);
 
-  // Desktop Obsidian/Notion Vault bidirectional sync
   useEffect(() => {
     if (!window.atelionDesktop) return;
     const unsub = window.atelionDesktop.onVaultExternalChange(({ filename, content }) => {
       const parsed = parseMarkdownToBlocks(content, filename.replace(/\.md$/, ''));
       setNotes((prev) => {
         const idMatch = filename.match(/--(note_[a-zA-Z0-9_-]+)\.md$/);
-        if (idMatch) {
-          const targetId = idMatch[1];
-          if (prev.some((n) => n.id === targetId)) {
-            return prev.map((n) =>
-              n.id === targetId
-                ? { ...n, title: parsed.title, blocks: parsed.blocks, updatedAt: Date.now() }
-                : n
-            );
-          }
+        if (idMatch && prev.some((n) => n.id === idMatch[1])) {
+          return prev.map((n) =>
+            n.id === idMatch[1]
+              ? { ...n, title: parsed.title, blocks: parsed.blocks, updatedAt: Date.now() }
+              : n
+          );
         }
         const newNote: NotePage = {
           id: createId('note'),
           title: parsed.title,
           icon: '📜',
           parentId: null,
-          tags: ['агент'],
+          tags: ['agent'],
           pinned: false,
           blocks: parsed.blocks,
           createdAt: Date.now(),
@@ -149,7 +151,6 @@ export function App() {
     return unsub;
   }, []);
 
-  // Debounced persist to IndexedDB + Desktop Vault sync
   useEffect(() => {
     if (!hydratedRef.current) return;
     window.clearTimeout(saveTimerRef.current);
@@ -157,16 +158,17 @@ export function App() {
       saveWorkspace({
         profile,
         notes,
+        sparks,
         activeNoteId,
         themeId,
         showCover,
       });
-    }, 280);
+    }, 260);
 
     if (window.atelionDesktop) {
       window.clearTimeout(vaultSyncTimerRef.current);
       vaultSyncTimerRef.current = window.setTimeout(() => {
-        window.atelionDesktop?.syncVaultNotes(notes).catch(() => undefined);
+        window.atelionDesktop?.syncVaultNotes(notes.filter((n) => !n.trashed)).catch(() => undefined);
       }, 900);
     }
 
@@ -174,23 +176,18 @@ export function App() {
       window.clearTimeout(saveTimerRef.current);
       window.clearTimeout(vaultSyncTimerRef.current);
     };
-  }, [profile, notes, activeNoteId, themeId, showCover]);
+  }, [profile, notes, sparks, activeNoteId, themeId, showCover]);
 
-  // Apply active artistic CSS variables + mobile theme-color
-  const activeTheme =
-    ART_THEMES[readOnlyDoc?.themeId ?? themeId] ?? ART_THEMES.picasso;
+  const activeTheme = ART_THEMES[readOnlyDoc?.themeId ?? themeId] ?? ART_THEMES.picasso;
   useEffect(() => {
     const root = document.documentElement;
     for (const [k, v] of Object.entries(activeTheme.cssVars)) {
       root.style.setProperty(k, v);
     }
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', activeTheme.cssVars['--theme-color']);
-    }
+    if (metaTheme) metaTheme.setAttribute('content', activeTheme.cssVars['--theme-color']);
   }, [activeTheme]);
 
-  // Global Ctrl+K shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -211,13 +208,14 @@ export function App() {
   }, []);
 
   const handleCreateNote = useCallback(
-    (title = 'Новая заметка', navigate = true) => {
+    (title = '', navigate = true, folder?: string) => {
       const now = Date.now();
       const created: NotePage = {
         id: createId('note'),
         title,
         icon: '📜',
         parentId: null,
+        folder,
         tags: [],
         pinned: false,
         coverArt: themeId,
@@ -235,7 +233,22 @@ export function App() {
     [themeId]
   );
 
-  const handleDeleteNote = useCallback(
+  const handleTrashNote = useCallback(
+    (id: string) => {
+      setNotes((prev) => {
+        const activePool = prev.filter((n) => !n.trashed && n.id !== id);
+        if (activePool.length === 0) return prev;
+        const next = prev.map((n) => (n.id === id ? { ...n, trashed: true } : n));
+        if (activeNoteId === id && activePool[0]) {
+          setActiveNoteId(activePool[0].id);
+        }
+        return next;
+      });
+    },
+    [activeNoteId]
+  );
+
+  const handleDeleteForever = useCallback(
     (id: string) => {
       setNotes((prev) => {
         if (prev.length <= 1) return prev;
@@ -255,9 +268,23 @@ export function App() {
       setNotes((prev) =>
         prev.map((n) =>
           n.id === activeNote.id
+            ? { ...n, blocks: [...n.blocks, ...parsed.blocks], updatedAt: Date.now() }
+            : n
+        )
+      );
+      setViewMode('editor');
+    },
+    [activeNote.id]
+  );
+
+  const handlePinToAiLayer = useCallback(
+    (markdown: string) => {
+      setNotes((prev) =>
+        prev.map((n) =>
+          n.id === activeNote.id
             ? {
                 ...n,
-                blocks: [...n.blocks, ...parsed.blocks],
+                aiLayer: { content: markdown, updatedAt: Date.now(), collapsed: false },
                 updatedAt: Date.now(),
               }
             : n
@@ -268,16 +295,51 @@ export function App() {
     [activeNote.id]
   );
 
+  const handleConvertSparksToNote = useCallback(() => {
+    if (sparks.length === 0) return;
+    const now = Date.now();
+    const title = locale === 'en' ? 'Sparks Collection' : 'Сборник искр';
+    const created: NotePage = {
+      id: createId('note'),
+      title,
+      icon: '⚡',
+      parentId: null,
+      tags: [locale === 'en' ? 'sparks' : 'искры'],
+      pinned: false,
+      coverArt: themeId,
+      createdAt: now,
+      updatedAt: now,
+      blocks: sparks.map((sp) => ({
+        id: createId('blk'),
+        type: 'bullet',
+        content: sp.text,
+      })),
+    };
+    setNotes((prev) => [created, ...prev]);
+    setSparks([]);
+    setActiveNoteId(created.id);
+    setViewMode('editor');
+  }, [sparks, locale, themeId]);
+
   const handleRunInlineAI = useCallback(
     (action: 'outline' | 'summary') => {
-      const promptMap = {
-        outline: `Сделай структурированный конспект по теме «${activeNote.title}»`,
-        summary: `Сделай краткую выжимку заметки «${activeNote.title}»`,
-      };
-      setPendingAIPrompt(promptMap[action]);
+      const title = getNoteDisplayTitle(activeNote, locale);
+      const cleanReal =
+        title !== s.untitledNote &&
+        title.toLowerCase() !== 'первая заметка' &&
+        title.toLowerCase() !== 'first note';
+      const prompt =
+        action === 'summary'
+          ? s.promptSummary
+          : cleanReal
+          ? `${s.promptOutlineSelected} «${title}»`
+          : locale === 'en'
+          ? 'Make study notes from my text'
+          : 'Сделай конспект по моему тексту';
+      setPendingAIPrompt(prompt);
       setAiOpen(true);
     },
-    [activeNote.title]
+    [activeNote, locale, s]
   );
 
   const handleCopyNotionLink = useCallback(async () => {
@@ -285,7 +347,6 @@ export function App() {
     try {
       await navigator.clipboard.writeText(url);
     } catch {
-      // Fallback copy
       const ta = document.createElement('textarea');
       ta.value = url;
       document.body.appendChild(ta);
@@ -297,12 +358,12 @@ export function App() {
     window.setTimeout(() => setLinkCopiedToast(false), 2600);
   }, [activeNote, profile.name, themeId]);
 
-  // Notion-style Read-Only public view when opening #read=... URL
   if (readOnlyDoc) {
     return (
       <ReadOnlyNoteView
         note={readOnlyDoc.note}
         authorName={readOnlyDoc.authorName}
+        locale={locale}
         theme={activeTheme}
         onSaveCopy={() => {
           setNotes((prev) => [readOnlyDoc.note, ...prev]);
@@ -310,7 +371,7 @@ export function App() {
           if (readOnlyDoc.themeId && ART_THEMES[readOnlyDoc.themeId]) {
             setThemeId(readOnlyDoc.themeId);
           }
-          setProfile((p) => (p.onboarded ? p : { ...p, name: p.name || 'Гость', onboarded: true }));
+          setProfile((p) => (p.onboarded ? p : { ...p, name: p.name || 'Guest', onboarded: true }));
           setViewMode('editor');
           window.history.replaceState(null, '', window.location.pathname);
           setReadOnlyDoc(null);
@@ -323,6 +384,8 @@ export function App() {
     );
   }
 
+  const localizedThemeName = THEME_I18N[locale][activeTheme.id]?.name || activeTheme.name;
+
   return (
     <div className="atelier-shell">
       <div className="atelier-backdrop">
@@ -334,7 +397,9 @@ export function App() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         profile={profile}
+        locale={locale}
         notes={notes}
+        sparks={sparks}
         activeNoteId={activeNote.id}
         viewMode={viewMode}
         theme={activeTheme}
@@ -342,8 +407,13 @@ export function App() {
           setActiveNoteId(id);
           setViewMode('editor');
         }}
-        onCreateNote={() => handleCreateNote('Новая заметка', true)}
-        onDeleteNote={handleDeleteNote}
+        onCreateNote={(folder) => handleCreateNote('', true, folder)}
+        onTrashNote={handleTrashNote}
+        onAddSpark={(text) =>
+          setSparks((prev) => [{ id: createId('spk'), text, createdAt: Date.now() }, ...prev])
+        }
+        onConvertSparksToNote={handleConvertSparksToNote}
+        onDeleteSpark={(id) => setSparks((prev) => prev.filter((x) => x.id !== id))}
         onSwitchView={setViewMode}
         onOpenSearch={() => setCmdOpen(true)}
         onOpenProfile={() => setProfileOpen(true)}
@@ -357,12 +427,12 @@ export function App() {
               type="button"
               className="icon-btn mobile-only"
               onClick={() => setSidebarOpen(true)}
-              aria-label="Открыть меню"
+              aria-label="Menu"
             >
               <Menu size={17} />
             </button>
             <span style={{ fontSize: 18 }}>{activeNote.icon}</span>
-            <span className="crumb-title">{activeNote.title || 'Без названия'}</span>
+            <span className="crumb-title">{getNoteDisplayTitle(activeNote, locale)}</span>
           </div>
 
           <div className="topbar-right">
@@ -370,32 +440,30 @@ export function App() {
               type="button"
               className="icon-btn"
               onClick={() => setThemeModalOpen(true)}
-              title="Темы и картины"
+              title={s.themesTitle}
             >
               <Palette size={16} style={{ color: 'var(--accent)' }} />
-              <span className="desktop-only">{activeTheme.name}</span>
+              <span className="desktop-only">{localizedThemeName}</span>
             </button>
 
             <button
               type="button"
               className="icon-btn"
               onClick={handleCopyNotionLink}
-              title="Скопировать ссылку для чтения (как в Notion)"
+              title={s.linkBtn}
             >
               {linkCopiedToast ? <Check size={16} style={{ color: 'var(--accent)' }} /> : <Link2 size={16} />}
-              <span className="desktop-only">
-                {linkCopiedToast ? 'Скопировано' : 'Ссылка'}
-              </span>
+              <span className="desktop-only">{linkCopiedToast ? s.copiedBtn : s.linkBtn}</span>
             </button>
 
             <button
               type="button"
               className="icon-btn primary"
               onClick={() => setAiOpen((o) => !o)}
-              title="Помощник Ательер"
+              title={s.atelierTab}
             >
               <Sparkles size={16} />
-              <span className="desktop-only">Ательер</span>
+              <span className="desktop-only">{s.atelierTab}</span>
             </button>
           </div>
         </header>
@@ -407,15 +475,17 @@ export function App() {
               allNotes={notes}
               activeTheme={activeTheme}
               profile={profile}
+              locale={locale}
               showCover={showCover}
               onUpdateNote={handleUpdateNote}
+              onDeleteForever={handleDeleteForever}
               onSelectNote={(id) => {
                 setActiveNoteId(id);
                 setViewMode('editor');
               }}
               onCreateLinkedNote={(title, nav) => {
                 const existing = notes.find(
-                  (n) => n.title.trim().toLowerCase() === title.trim().toLowerCase()
+                  (n) => !n.trashed && n.title.trim().toLowerCase() === title.trim().toLowerCase()
                 );
                 if (!existing) handleCreateNote(title, nav);
                 else if (nav) setActiveNoteId(existing.id);
@@ -430,6 +500,7 @@ export function App() {
               notes={notes}
               activeNoteId={activeNote.id}
               theme={activeTheme}
+              locale={locale}
               profileName={profile.name}
               onSelectNote={(id) => {
                 setActiveNoteId(id);
@@ -439,15 +510,14 @@ export function App() {
           )}
         </div>
 
-        {/* Clean 3-tab Mobile Bottom Bar */}
-        <nav className="mobile-bottom-bar" aria-label="Навигация">
+        <nav className="mobile-bottom-bar" aria-label="Navigation">
           <button
             type="button"
             className={`mobile-nav-btn ${viewMode === 'editor' ? 'active' : ''}`}
             onClick={() => setViewMode('editor')}
           >
             <BookOpen size={17} />
-            <span>Заметки</span>
+            <span>{s.notesTab}</span>
           </button>
           <button
             type="button"
@@ -455,7 +525,7 @@ export function App() {
             onClick={() => setViewMode('solar')}
           >
             <Orbit size={17} />
-            <span>Орбита</span>
+            <span>{s.orbitTab}</span>
           </button>
           <button
             type="button"
@@ -463,7 +533,7 @@ export function App() {
             onClick={() => setAiOpen(true)}
           >
             <Sparkles size={17} />
-            <span>Ательер</span>
+            <span>{s.atelierTab}</span>
           </button>
         </nav>
       </main>
@@ -471,16 +541,18 @@ export function App() {
       {linkCopiedToast && (
         <div className="toast-pill">
           <Check size={15} style={{ color: 'var(--accent)' }} />
-          <span>Ссылка скопирована — можно переслать для чтения</span>
+          <span>{s.linkToast}</span>
         </div>
       )}
 
       <AIDrawer
         open={aiOpen}
         onClose={() => setAiOpen(false)}
+        locale={locale}
         currentNote={activeNote}
         allNotes={notes}
         onInsertMarkdownBlocks={handleInsertMarkdownBlocks}
+        onPinToAiLayer={handlePinToAiLayer}
         onSelectNote={(id) => {
           setActiveNoteId(id);
           setViewMode('editor');
@@ -493,6 +565,7 @@ export function App() {
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
         profile={profile}
+        locale={locale}
         onUpdateProfile={(patch) => setProfile((p) => ({ ...p, ...patch }))}
         activeThemeId={themeId}
         onSelectTheme={setThemeId}
@@ -504,6 +577,7 @@ export function App() {
       <ThemeGalleryModal
         open={themeModalOpen}
         onClose={() => setThemeModalOpen(false)}
+        locale={locale}
         activeThemeId={themeId}
         showCover={showCover}
         onSelectTheme={setThemeId}
@@ -513,12 +587,13 @@ export function App() {
       <CommandPalette
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
+        locale={locale}
         notes={notes}
         onSelectNote={(id) => {
           setActiveNoteId(id);
           setViewMode('editor');
         }}
-        onCreateNote={() => handleCreateNote('Новая заметка', true)}
+        onCreateNote={() => handleCreateNote('', true)}
         onSwitchView={setViewMode}
         onSelectTheme={setThemeId}
         onOpenAI={() => setAiOpen(true)}
@@ -527,7 +602,20 @@ export function App() {
 
       <OnboardingModal
         open={hydrated && !profile.onboarded}
-        onComplete={(patch) => setProfile((p) => ({ ...p, ...patch }))}
+        initialLocale={locale}
+        onComplete={(patch) => {
+          const nextLocale = patch.language || locale;
+          setProfile((p) => ({ ...p, ...patch }));
+          if (notes.length === 1 && notes[0].id === 'note_start') {
+            setNotes((prev) =>
+              prev.map((n) => ({
+                ...n,
+                title: nextLocale === 'en' ? 'First Note' : 'Первая заметка',
+                folder: nextLocale === 'en' ? 'Inbox' : 'Входящие',
+              }))
+            );
+          }
+        }}
       />
     </div>
   );

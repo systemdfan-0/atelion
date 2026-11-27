@@ -830,6 +830,107 @@ button {
   font-weight: 600;
 }
 
+.folder-chip {
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.folder-chip.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.sparks-box {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-primary);
+}
+
+.ai-margin-card {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface-primary));
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.ai-margin-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.format-strip {
+  position: sticky;
+  bottom: 12px;
+  margin: 18px auto 0;
+  width: fit-content;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 16px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-ambient);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  overflow-x: auto;
+  z-index: 30;
+}
+.fmt-btn {
+  width: 34px;
+  height: 32px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.fmt-btn:hover {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+.fmt-btn.accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+@media print {
+  .sidebar,
+  .topbar,
+  .mobile-bottom-bar,
+  .format-strip,
+  .atelier-backdrop,
+  .atelier-grain {
+    display: none !important;
+  }
+  body,
+  .atelier-shell,
+  .main-stage,
+  .stage-scroll {
+    overflow: visible !important;
+    height: auto !important;
+    background: #ffffff !important;
+  }
+  .note-sheet {
+    box-shadow: none !important;
+    border: none !important;
+  }
+}
+
 /* Inline rich text */
 .inline-code {
   font-family: var(--font-mono);

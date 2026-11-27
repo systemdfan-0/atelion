@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Check,
   FolderOpen,
+  Globe,
   Image as ImageIcon,
   Plug,
   Sparkles,
@@ -9,8 +10,9 @@ import {
   User,
   X,
 } from 'lucide-react';
-import type { ThemeId, UserProfile } from '../types';
+import type { Locale, ThemeId, UserProfile } from '../types';
 import { THEME_LIST } from '../themes/artThemes';
+import { THEME_I18N, useStrings } from '../lib/i18n';
 import { ArtCanvas } from './ArtCanvas';
 
 const AVATAR_EMOJIS = ['🪶', '🎨', '🦊', '🌿', '🌌', '🧠', '⚡', '☕', '🦉', '🌊'];
@@ -19,6 +21,7 @@ interface ProfileModalProps {
   open: boolean;
   onClose: () => void;
   profile: UserProfile;
+  locale: Locale;
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
   activeThemeId: ThemeId;
   onSelectTheme: (id: ThemeId) => void;
@@ -46,6 +49,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   open,
   onClose,
   profile,
+  locale,
   onUpdateProfile,
   activeThemeId,
   onSelectTheme,
@@ -53,6 +57,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onToggleCover,
   onOpenThemes,
 }) => {
+  const s = useStrings(locale);
   const [vaultDir, setVaultDir] = useState('');
   const [bindStatus, setBindStatus] = useState('');
 
@@ -78,31 +83,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         className="modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="Профиль и настройки Ателион"
+        aria-label={s.profileModalTitle}
         style={{ padding: 0, overflow: 'hidden', width: 'min(620px, 100%)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Profile Banner Preview */}
-        <div style={{ position: 'relative', height: 128, borderBottom: '1px solid var(--border-soft)' }}>
+        <div style={{ position: 'relative', height: 124, borderBottom: '1px solid var(--border-soft)' }}>
           {profile.bannerStyle === 'custom' && profile.bannerImage ? (
             <img
               src={profile.bannerImage}
-              alt="Баннер профиля"
+              alt="Banner"
               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
             />
           ) : profile.bannerStyle === 'minimal' ? (
-            <div
-              style={{
-                width: '100%',
-                height: '100%',
-                background: 'linear-gradient(125deg, var(--accent-soft), var(--surface-primary))',
-              }}
-            />
+            <div style={{ width: '100%', height: '100%', background: 'linear-gradient(125deg, var(--accent-soft), var(--surface-primary))' }} />
           ) : (
             <ArtCanvas
-              themeId={
-                profile.bannerStyle === 'custom' ? activeThemeId : profile.bannerStyle
-              }
+              themeId={profile.bannerStyle === 'custom' ? activeThemeId : profile.bannerStyle}
               variant="cover"
             />
           )}
@@ -112,7 +108,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             className="icon-btn"
             onClick={onClose}
             style={{ position: 'absolute', top: 12, right: 12, width: 34, height: 34, padding: 0 }}
-            aria-label="Закрыть"
+            aria-label="Close"
           >
             <X size={16} />
           </button>
@@ -122,93 +118,93 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               position: 'absolute',
               left: 22,
               bottom: -24,
-              width: 64,
-              height: 64,
-              borderRadius: 20,
+              width: 62,
+              height: 62,
+              borderRadius: 19,
               background: 'var(--surface-elevated)',
               border: '3px solid var(--surface-elevated)',
               boxShadow: 'var(--shadow-ambient)',
               display: 'grid',
               placeItems: 'center',
-              fontSize: 30,
+              fontSize: 28,
               overflow: 'hidden',
             }}
           >
             {profile.avatarImage ? (
-              <img
-                src={profile.avatarImage}
-                alt="Аватар"
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
+              <img src={profile.avatarImage} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
               profile.avatarEmoji
             )}
           </div>
         </div>
 
-        <div style={{ padding: '34px 24px 24px', overflowY: 'auto', maxHeight: 'calc(88dvh - 130px)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 16 }}>
-            <User size={18} style={{ color: 'var(--accent)' }} />
-            <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 26 }}>
-              Профиль и оформление
-            </h3>
+        <div style={{ padding: '32px 22px 22px', overflowY: 'auto', maxHeight: 'calc(88dvh - 130px)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <User size={18} style={{ color: 'var(--accent)' }} />
+              <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 25 }}>
+                {s.profileModalTitle}
+              </h3>
+            </div>
+
+            <div style={{ display: 'inline-flex', gap: 4, padding: 3, borderRadius: 11, border: '1px solid var(--border-soft)', background: 'var(--surface-primary)' }}>
+              {(['ru', 'en'] as const).map((lang) => (
+                <button
+                  key={lang}
+                  type="button"
+                  onClick={() => onUpdateProfile({ language: lang })}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '4px 10px',
+                    borderRadius: 8,
+                    border: 0,
+                    background: locale === lang ? 'var(--accent)' : 'transparent',
+                    color: locale === lang ? 'var(--accent-contrast)' : 'var(--ink-secondary)',
+                    fontSize: 12,
+                    fontWeight: 700,
+                  }}
+                >
+                  <Globe size={12} /> {lang.toUpperCase()}
+                </button>
+              ))}
+            </div>
           </div>
 
-          {/* Identity Fields */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10, marginBottom: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10, marginBottom: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)' }}>Имя профиля</span>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)' }}>{s.profileNameLabel}</span>
               <input
                 value={profile.name}
                 onChange={(e) => onUpdateProfile({ name: e.target.value })}
-                placeholder="Твоё имя"
-                style={{
-                  padding: '8px 11px',
-                  borderRadius: 11,
-                  border: '1px solid var(--border-soft)',
-                  background: 'var(--surface-primary)',
-                  fontSize: 13.5,
-                }}
+                style={{ padding: '8px 11px', borderRadius: 11, border: '1px solid var(--border-soft)', background: 'var(--surface-primary)', fontSize: 13.5 }}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)' }}>Почта (необязательно)</span>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)' }}>{s.profileEmailLabel}</span>
               <input
                 type="email"
                 value={profile.email ?? ''}
                 onChange={(e) => onUpdateProfile({ email: e.target.value })}
-                placeholder="Не указана"
-                style={{
-                  padding: '8px 11px',
-                  borderRadius: 11,
-                  border: '1px solid var(--border-soft)',
-                  background: 'var(--surface-primary)',
-                  fontSize: 13.5,
-                }}
+                style={{ padding: '8px 11px', borderRadius: 11, border: '1px solid var(--border-soft)', background: 'var(--surface-primary)', fontSize: 13.5 }}
               />
             </label>
           </div>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 16 }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)' }}>Статус или описание</span>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 15 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)' }}>{s.profileBioLabel}</span>
             <input
               value={profile.bio ?? ''}
               onChange={(e) => onUpdateProfile({ bio: e.target.value })}
-              placeholder="Например: Конспекты по матану и пет-проекты"
-              style={{
-                padding: '8px 11px',
-                borderRadius: 11,
-                border: '1px solid var(--border-soft)',
-                background: 'var(--surface-primary)',
-                fontSize: 13.5,
-              }}
+              placeholder={s.profileBioPlaceholder}
+              style={{ padding: '8px 11px', borderRadius: 11, border: '1px solid var(--border-soft)', background: 'var(--surface-primary)', fontSize: 13.5 }}
             />
           </label>
 
-          {/* Avatar picker */}
-          <div style={{ marginBottom: 16 }}>
+          <div style={{ marginBottom: 15 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-muted)', marginBottom: 6 }}>
-              Аватар
+              {s.avatarSection}
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               {AVATAR_EMOJIS.map((em) => (
@@ -221,14 +217,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     height: 34,
                     borderRadius: 10,
                     border: '1px solid',
-                    borderColor:
-                      !profile.avatarImage && profile.avatarEmoji === em
-                        ? 'var(--accent)'
-                        : 'var(--border-soft)',
-                    background:
-                      !profile.avatarImage && profile.avatarEmoji === em
-                        ? 'var(--accent-soft)'
-                        : 'var(--surface-primary)',
+                    borderColor: !profile.avatarImage && profile.avatarEmoji === em ? 'var(--accent)' : 'var(--border-soft)',
+                    background: !profile.avatarImage && profile.avatarEmoji === em ? 'var(--accent-soft)' : 'var(--surface-primary)',
                     fontSize: 17,
                   }}
                 >
@@ -237,7 +227,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               ))}
               <label className="icon-btn" style={{ height: 34, fontSize: 12.5, cursor: 'pointer' }}>
                 <ImageIcon size={14} />
-                <span>Фото</span>
+                <span>{s.uploadPhoto}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -253,12 +243,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </div>
           </div>
 
-          {/* Banner Customizer */}
-          <div style={{ marginBottom: 18 }}>
+          <div style={{ marginBottom: 16 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-muted)', marginBottom: 8 }}>
-              Баннер профиля и страниц
+              {s.bannerSection}
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center' }}>
               {THEME_LIST.map((t) => (
                 <button
                   key={t.id}
@@ -274,28 +263,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     padding: '6px 10px',
                     borderRadius: 11,
                     border: '1px solid',
-                    borderColor:
-                      profile.bannerStyle === t.id ? 'var(--accent)' : 'var(--border-soft)',
-                    background:
-                      profile.bannerStyle === t.id ? 'var(--accent-soft)' : 'var(--surface-primary)',
+                    borderColor: profile.bannerStyle === t.id ? 'var(--accent)' : 'var(--border-soft)',
+                    background: profile.bannerStyle === t.id ? 'var(--accent-soft)' : 'var(--surface-primary)',
                     fontSize: 12.5,
                     fontWeight: 600,
                   }}
                 >
-                  <span
-                    style={{
-                      width: 14,
-                      height: 14,
-                      borderRadius: 99,
-                      background: `linear-gradient(135deg, ${t.palettePreview[0]}, ${t.palettePreview[1]})`,
-                    }}
-                  />
-                  <span>{t.name}</span>
+                  <span style={{ width: 13, height: 13, borderRadius: 99, background: `linear-gradient(135deg, ${t.palettePreview[0]}, ${t.palettePreview[1]})` }} />
+                  <span>{THEME_I18N[locale][t.id].name}</span>
                 </button>
               ))}
               <label className="icon-btn" style={{ height: 32, fontSize: 12.5, cursor: 'pointer' }}>
                 <ImageIcon size={14} />
-                <span>Свой баннер</span>
+                <span>{s.uploadBanner}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -313,11 +293,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   type="button"
                   className="icon-btn ghost"
                   style={{ height: 32, fontSize: 12 }}
-                  onClick={() =>
-                    onUpdateProfile({ bannerStyle: activeThemeId, bannerImage: undefined })
-                  }
+                  onClick={() => onUpdateProfile({ bannerStyle: activeThemeId, bannerImage: undefined })}
                 >
-                  <Trash2 size={13} /> Сбросить фото
+                  <Trash2 size={13} /> {s.resetBanner}
                 </button>
               )}
             </div>
@@ -325,7 +303,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             <div style={{ display: 'flex', gap: 10, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
                 <input type="checkbox" checked={showCover} onChange={onToggleCover} />
-                Показывать баннер в шапке заметок
+                {s.showCoverLabel}
               </label>
               <button
                 type="button"
@@ -336,47 +314,23 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   onOpenThemes();
                 }}
               >
-                <Sparkles size={13} /> Вся галерея тем
+                <Sparkles size={13} /> {s.allThemes}
               </button>
             </div>
           </div>
 
-          {/* Desktop-only Obsidian/Notion Vault + AI Agent MCP Plugin Bridge */}
           {isDesktop && (
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 16,
-                background: 'var(--surface-primary)',
-                border: '1px solid var(--border-soft)',
-              }}
-            >
+            <div style={{ padding: 14, borderRadius: 16, background: 'var(--surface-primary)', border: '1px solid var(--border-soft)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                 <Plug size={16} style={{ color: 'var(--accent)' }} />
-                <span style={{ fontWeight: 700, fontSize: 14 }}>
-                  Плагин для ИИ-агентов (ПК: Windows / Linux)
-                </span>
+                <span style={{ fontWeight: 700, fontSize: 14 }}>{s.desktopBridgeTitle}</span>
               </div>
               <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)', margin: '0 0 10px' }}>
-                Синхронизирует заметки в папку Markdown и подключает локальный MCP-сервер к Claude Code,
-                Antigravity, Codex и OpenCode (как в Obsidian / Notion).
+                {s.desktopBridgeDesc}
               </p>
 
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
-                <code
-                  style={{
-                    flex: 1,
-                    padding: '6px 10px',
-                    borderRadius: 9,
-                    background: 'var(--surface-elevated)',
-                    border: '1px solid var(--border-soft)',
-                    fontSize: 11.5,
-                    fontFamily: 'var(--font-mono)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
+                <code style={{ flex: 1, padding: '6px 10px', borderRadius: 9, background: 'var(--surface-elevated)', border: '1px solid var(--border-soft)', fontSize: 11.5, fontFamily: 'var(--font-mono)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {vaultDir || '~/AtelionVault'}
                 </code>
                 <button
@@ -388,7 +342,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     if (res) setVaultDir(res.vaultDir);
                   }}
                 >
-                  Папка…
+                  {s.chooseFolder}
                 </button>
                 <button
                   type="button"
@@ -396,7 +350,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   style={{ height: 32, fontSize: 12 }}
                   onClick={() => window.atelionDesktop?.openVaultFolder()}
                 >
-                  <FolderOpen size={13} /> Открыть
+                  <FolderOpen size={13} /> {s.openFolder}
                 </button>
               </div>
 
@@ -416,11 +370,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     style={{ height: 34, fontSize: 12.5 }}
                     onClick={async () => {
                       const res = await window.atelionDesktop?.bindAgentMcp(key);
-                      if (res?.ok) {
-                        setBindStatus(`MCP-плагин подключён к ${label}: ${res.path}`);
-                      } else {
-                        setBindStatus(`Ошибка подключения ${label}: ${res?.error || 'неизвестно'}`);
-                      }
+                      if (res?.ok) setBindStatus(`${label}: ${res.path}`);
+                      else setBindStatus(`${label}: ${res?.error || 'error'}`);
                     }}
                   >
                     <Check size={13} style={{ color: 'var(--accent)' }} />
@@ -428,7 +379,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </button>
                 ))}
               </div>
-
               {bindStatus && (
                 <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
                   {bindStatus}

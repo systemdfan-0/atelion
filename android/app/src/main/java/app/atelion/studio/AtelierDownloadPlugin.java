@@ -2,6 +2,7 @@ package app.atelion.studio;
 
 import android.content.Intent;
 import android.os.Build;
+import android.util.Base64;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -10,9 +11,12 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
+import java.io.RandomAccessFile;
 
 @CapacitorPlugin(name = "AtelierDownload")
 public class AtelierDownloadPlugin extends Plugin {
+    private static final String MODEL_REL = "models/atelier-v3.bin";
+    private static final String PART_REL = "models/atelier-v3.bin.part";
 
     @Override
     public void load() {
@@ -31,7 +35,7 @@ public class AtelierDownloadPlugin extends Plugin {
 
     @PluginMethod
     public void getStatus(PluginCall call) {
-        File modelFile = new File(getContext().getFilesDir(), "models/atelier-v1.bin");
+        File modelFile = new File(getContext().getFilesDir(), MODEL_REL);
         JSObject res = new JSObject();
         boolean installed = modelFile.exists() && modelFile.length() > 100000;
         res.put("installed", installed);
@@ -42,6 +46,42 @@ public class AtelierDownloadPlugin extends Plugin {
         res.put("progress", AtelierDownloadService.PERCENT);
         res.put("modelPath", installed ? modelFile.getAbsolutePath() : "");
         call.resolve(res);
+    }
+
+    @PluginMethod
+    public void readModelChunk(PluginCall call) {
+        long offset = call.getInt("offset", 0);
+        int length = call.getInt("length", 524288);
+        File modelFile = new File(getContext().getFilesDir(), MODEL_REL);
+        if (!modelFile.exists()) {
+            call.reject("Model file missing");
+            return;
+        }
+        try (RandomAccessFile raf = new RandomAccessFile(modelFile, "r")) {
+            long total = raf.length();
+            if (offset >= total) {
+                JSObject res = new JSObject();
+                res.put("data", "");
+                res.put("bytesRead", 0);
+                res.put("total", total);
+                res.put("eof", true);
+                call.resolve(res);
+                return;
+            }
+            int toRead = (int) Math.min(length, total - offset);
+            byte[] buf = new byte[toRead];
+            raf.seek(offset);
+            raf.readFully(buf);
+            String b64 = Base64.encodeToString(buf, Base64.NO_WRAP);
+            JSObject res = new JSObject();
+            res.put("data", b64);
+            res.put("bytesRead", toRead);
+            res.put("total", total);
+            res.put("eof", (offset + toRead) >= total);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "Chunk read error");
+        }
     }
 
     @PluginMethod
@@ -74,8 +114,8 @@ public class AtelierDownloadPlugin extends Plugin {
     @PluginMethod
     public void deleteModel(PluginCall call) {
         AtelierDownloadService.CANCEL_REQUESTED.set(true);
-        File modelFile = new File(getContext().getFilesDir(), "models/atelier-v1.bin");
-        File partFile = new File(getContext().getFilesDir(), "models/atelier-v1.bin.part");
+        File modelFile = new File(getContext().getFilesDir(), MODEL_REL);
+        File partFile = new File(getContext().getFilesDir(), PART_REL);
         if (modelFile.exists()) {
             //noinspection ResultOfMethodCallIgnored
             modelFile.delete();

@@ -1,19 +1,21 @@
-import type { NotePage, ThemeId, UserProfile } from '../types';
+import type { NotePage, SparkItem, ThemeId, UserProfile } from '../types';
 
-const DB_NAME = 'atelion-db-v2';
+const DB_NAME = 'atelion-db-v3';
 const STORE_KV = 'kv';
 const STORE_MODELS = 'models';
 const DB_VERSION = 1;
+const MODEL_KEY = 'atelier-v3.bin';
 
 export interface WorkspaceState {
   profile: UserProfile;
   notes: NotePage[];
+  sparks: SparkItem[];
   activeNoteId: string;
   themeId: ThemeId;
   showCover: boolean;
 }
 
-const LS_FALLBACK_KEY = 'atelion-workspace-v2';
+const LS_FALLBACK_KEY = 'atelion-workspace-v3';
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -41,8 +43,7 @@ export async function loadWorkspace(): Promise<Partial<WorkspaceState> | null> {
     const db = await openDB();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_KV, 'readonly');
-      const store = tx.objectStore(STORE_KV);
-      const req = store.get('workspace');
+      const req = tx.objectStore(STORE_KV).get('workspace');
       req.onsuccess = () => {
         db.close();
         resolve((req.result as Partial<WorkspaceState>) ?? null);
@@ -67,8 +68,7 @@ export async function saveWorkspace(state: WorkspaceState): Promise<void> {
     const db = await openDB();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_KV, 'readwrite');
-      const store = tx.objectStore(STORE_KV);
-      const req = store.put(state, 'workspace');
+      const req = tx.objectStore(STORE_KV).put(state, 'workspace');
       req.onsuccess = () => {
         db.close();
         resolve();
@@ -82,7 +82,7 @@ export async function saveWorkspace(state: WorkspaceState): Promise<void> {
     try {
       localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(state));
     } catch {
-      // Ignore quota overflow
+      // ignore quota overflow
     }
   }
 }
@@ -91,7 +91,7 @@ export async function saveModelBuffer(buffer: ArrayBuffer): Promise<void> {
   const db = await openDB();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_MODELS, 'readwrite');
-    const req = tx.objectStore(STORE_MODELS).put(buffer, 'atelier-v1.bin');
+    const req = tx.objectStore(STORE_MODELS).put(buffer, MODEL_KEY);
     req.onsuccess = () => {
       db.close();
       resolve();
@@ -108,7 +108,7 @@ export async function loadModelBuffer(): Promise<ArrayBuffer | null> {
     const db = await openDB();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_MODELS, 'readonly');
-      const req = tx.objectStore(STORE_MODELS).get('atelier-v1.bin');
+      const req = tx.objectStore(STORE_MODELS).get(MODEL_KEY);
       req.onsuccess = () => {
         db.close();
         resolve((req.result as ArrayBuffer) ?? null);
@@ -128,7 +128,7 @@ export async function deleteModelBuffer(): Promise<void> {
     const db = await openDB();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_MODELS, 'readwrite');
-      const req = tx.objectStore(STORE_MODELS).delete('atelier-v1.bin');
+      const req = tx.objectStore(STORE_MODELS).delete(MODEL_KEY);
       req.onsuccess = () => {
         db.close();
         resolve();

@@ -36,8 +36,8 @@ function getModelPaths() {
   const dir = path.join(app.getPath('userData'), 'models');
   return {
     dir,
-    finalPath: path.join(dir, 'atelier-v1.bin'),
-    partPath: path.join(dir, 'atelier-v1.bin.part'),
+    finalPath: path.join(dir, 'atelier-v3.bin'),
+    partPath: path.join(dir, 'atelier-v3.bin.part'),
   };
 }
 
@@ -370,7 +370,7 @@ app.whenReady().then(() => {
   protocol.handle('atelion', (request) => {
     const reqUrl = new URL(request.url);
     let relPath = decodeURIComponent(reqUrl.pathname || '/index.html');
-    if (relPath === '/_local_model/atelier-v1.bin') {
+    if (relPath === '/_local_model/atelier-v3.bin' || relPath === '/_local_model/atelier-v1.bin') {
       const { finalPath } = getModelPaths();
       if (fs.existsSync(finalPath)) {
         return net.fetch(pathToFileURL(finalPath).toString());

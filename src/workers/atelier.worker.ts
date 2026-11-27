@@ -1,4 +1,4 @@
-/* Pure TypeScript typed-array neural inference worker for Atelier-Mini-v1 (0 WASM, <16 MB RAM) */
+/* Pure TypeScript typed-array bilingual neural inference worker (Atelier-Bilingual-v3) */
 
 interface TensorMeta {
   dtype: 'int8' | 'float32';
@@ -12,9 +12,12 @@ interface KnowledgeTopic {
   id: string;
   domain: string;
   title: string;
+  titleEn?: string;
   aliases: string[];
   points: string[];
+  pointsEn?: string[];
   conclusion: string;
+  conclusionEn?: string;
 }
 
 interface AtelierManifest {
@@ -73,26 +76,19 @@ function tokenizeSparse(text: string, featureDim: number): Array<[number, number
     .replace(/[^\p{L}\p{N}\s#+-]/gu, ' ');
   const words = clean.split(/\s+/).filter(Boolean);
   const map = new Map<number, number>();
-
-  const add = (idx: number, val: number) => {
-    map.set(idx, (map.get(idx) ?? 0) + val);
-  };
+  const add = (idx: number, val: number) => map.set(idx, (map.get(idx) ?? 0) + val);
 
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
     add(fnv1a32('w:' + w) % featureDim, 1.4);
-    if (w.length >= 5) {
-      add(fnv1a32('s:' + w.slice(0, 5)) % featureDim, 0.8);
-    }
-    if (i + 1 < words.length) {
-      add(fnv1a32('b:' + w + '_' + words[i + 1]) % featureDim, 1.2);
-    }
+    if (w.length >= 4) add(fnv1a32('s:' + w.slice(0, 5)) % featureDim, 0.85);
+    if (i + 1 < words.length) add(fnv1a32('b:' + w + '_' + words[i + 1]) % featureDim, 1.15);
   }
 
   const padded = `^${clean}$`;
   for (const n of [3, 4]) {
     for (let i = 0; i <= padded.length - n; i++) {
-      add(fnv1a32(`c${n}:${padded.slice(i, i + n)}`) % featureDim, 0.45);
+      add(fnv1a32(`c${n}:${padded.slice(i, i + n)}`) % featureDim, 0.42);
     }
   }
 
@@ -132,13 +128,10 @@ function parseATLM(buffer: ArrayBuffer): LoadedModel {
     String.fromCharCode(view.getUint8(1)) +
     String.fromCharCode(view.getUint8(2)) +
     String.fromCharCode(view.getUint8(3));
-  if (magic !== 'ATLM') {
-    throw new Error('Неверный формат файла модели Ательер');
-  }
+  if (magic !== 'ATLM') throw new Error('Invalid ATLM model file');
   const version = view.getUint32(4, true);
-  if (version !== 1) {
-    throw new Error(`Неподдерживаемая версия модели: ${version}`);
-  }
+  if (version !== 1) throw new Error(`Unsupported model version: ${version}`);
+
   const manifestLen = view.getUint32(8, true);
   const manifestBytes = new Uint8Array(buffer, 12, manifestLen);
   const manifest = JSON.parse(new TextDecoder().decode(manifestBytes).trim()) as AtelierManifest;
@@ -188,13 +181,10 @@ function runIntentAndDomain(
   const h1 = new Float32Array(H1);
   for (let i = 0; i < H1; i++) h1[i] = m.b1[i];
 
-  // Sparse x W1 (int8)
   for (const [idx, val] of sparse) {
     const base = idx * H1;
     const vs = val * m.W1.scale;
-    for (let j = 0; j < H1; j++) {
-      h1[j] += m.W1.data[base + j] * vs;
-    }
+    for (let j = 0; j < H1; j++) h1[j] += m.W1.data[base + j] * vs;
   }
   for (let i = 0; i < H1; i++) h1[i] = gelu(h1[i]);
 
@@ -226,15 +216,12 @@ function runIntentAndDomain(
   let bestD = 0;
   for (let i = 1; i < pd.length; i++) if (pd[i] > pd[bestD]) bestD = i;
 
-  // Semantic topic encoder (Head 3)
   const ED = m.W_proj.cols;
   const emb = new Float32Array(ED);
   for (const [idx, val] of sparse) {
     const base = idx * ED;
     const vs = val * m.W_proj.scale;
-    for (let j = 0; j < ED; j++) {
-      emb[j] += m.W_proj.data[base + j] * vs;
-    }
+    for (let j = 0; j < ED; j++) emb[j] += m.W_proj.data[base + j] * vs;
   }
   let sq = 0;
   for (let j = 0; j < ED; j++) sq += emb[j] * emb[j];
@@ -246,9 +233,7 @@ function runIntentAndDomain(
   for (let t = 0; t < m.topicEmbs.rows; t++) {
     const base = t * ED;
     let dot = 0;
-    for (let j = 0; j < ED; j++) {
-      dot += emb[j] * (m.topicEmbs.data[base + j] * m.topicEmbs.scale);
-    }
+    for (let j = 0; j < ED; j++) dot += emb[j] * (m.topicEmbs.data[base + j] * m.topicEmbs.scale);
     if (dot > bestSim) {
       bestSim = dot;
       bestT = t;
@@ -272,10 +257,7 @@ function scoreSentenceSalience(
 ): number {
   const f = new Float32Array(144);
   const low = sent.toLowerCase().trim();
-  const words = low
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
+  const words = low.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
   const nw = words.length;
 
   f[0] = 1 - posRatio;
@@ -283,13 +265,9 @@ function scoreSentenceSalience(
   f[2] = Math.min(1, nw / 24);
   f[3] = nw >= 5 && nw <= 26 ? 1 : 0;
   f[4] = sent.includes(':') || sent.includes('—') || sent.includes(' - ') ? 1 : 0;
-  f[5] = ['это ', 'является', 'означает', 'называется'].some((k) => low.includes(k)) ? 1 : 0;
-  f[6] = ['важно', 'ключев', 'главн', 'основн', 'итог', 'вывод', 'поэтому'].some((k) =>
-    low.includes(k)
-  )
-    ? 1
-    : 0;
-  f[7] = ['например', 'к примеру', 'допустим', 'скажем'].some((k) => low.includes(k)) ? 1 : 0;
+  f[5] = ['это ', 'является', 'означает', 'is a ', 'refers to', 'means'].some((k) => low.includes(k)) ? 1 : 0;
+  f[6] = ['важно', 'ключев', 'главн', 'итог', 'вывод', 'key ', 'main ', 'crucial', 'therefore'].some((k) => low.includes(k)) ? 1 : 0;
+  f[7] = ['например', 'к примеру', 'for example', 'such as'].some((k) => low.includes(k)) ? 1 : 0;
   f[8] = /\d/.test(sent) ? 1 : 0;
   let ov = 0;
   for (const w of words) if (titleWords.has(w)) ov++;
@@ -297,16 +275,8 @@ function scoreSentenceSalience(
   f[10] = ['#', '-', '•', '*'].some((p) => sent.trim().startsWith(p)) ? 1 : 0;
   f[11] = sent.includes('?') || sent.includes('!') ? 1 : 0;
   f[12] = Math.min(1, sent.length / 140);
-  f[13] = ['позволяет', 'обеспечивает', 'снижает', 'ускоряет', 'основан'].some((k) =>
-    low.includes(k)
-  )
-    ? 1
-    : 0;
-  f[14] = ['привет', 'кстати', 'вообще', 'короче', 'наверное', 'хз'].some((k) =>
-    low.includes(k)
-  )
-    ? 1
-    : 0;
+  f[13] = ['позволяет', 'обеспечивает', 'снижает', 'enables', 'prevents', 'reduces'].some((k) => low.includes(k)) ? 1 : 0;
+  f[14] = ['привет', 'кстати', 'короче', 'хз', 'anyway', 'lol', 'btw'].some((k) => low.includes(k)) ? 1 : 0;
   f[15] = nw <= 2 ? 1 : 0;
 
   const invSqrt = 1 / Math.sqrt(Math.max(1, nw));
@@ -327,25 +297,61 @@ function scoreSentenceSalience(
   return sigmoid(logit);
 }
 
-const DOMAIN_LABELS: Record<string, string> = {
-  cs_it: 'Информатика и разработка',
+const DOMAIN_LABELS_RU: Record<string, string> = {
+  cs_it: 'Информатика и технологии',
   math_phys: 'Математика и физика',
   bio_chem: 'Биология и химия',
   history_soc: 'История и общество',
   econ_law: 'Экономика и право',
-  phil_lit: 'Философия и литература',
+  phil_lit: 'Философия и логика',
   psych_ped: 'Психология и обучение',
   design_art: 'Дизайн и искусство',
   project_startup: 'Проекты и доклады',
-  med_health: 'Медицина и здоровье',
-  ecology_geo: 'Экология и география',
-  general: 'Общая база знаний',
+  med_health: 'Здоровье и сон',
+  ecology_geo: 'Экология',
+  general: 'База знаний',
 };
+
+const DOMAIN_LABELS_EN: Record<string, string> = {
+  cs_it: 'Computer Science & Tech',
+  math_phys: 'Mathematics & Physics',
+  bio_chem: 'Biology & Chemistry',
+  history_soc: 'History & Society',
+  econ_law: 'Economics & Law',
+  phil_lit: 'Philosophy & Logic',
+  psych_ped: 'Learning & Psychology',
+  design_art: 'Design & Art',
+  project_startup: 'Projects & Reports',
+  med_health: 'Health & Sleep',
+  ecology_geo: 'Ecology',
+  general: 'General Knowledge',
+};
+
+function detectPromptLang(prompt: string, uiLocale: 'ru' | 'en'): 'ru' | 'en' {
+  const cyr = (prompt.match(/[а-яё]/gi) || []).length;
+  const lat = (prompt.match(/[a-z]/gi) || []).length;
+  if (cyr > lat) return 'ru';
+  if (lat > cyr && lat >= 3) return 'en';
+  return uiLocale;
+}
+
+function isPlaceholderTitle(title: string): boolean {
+  const t = title.trim().toLowerCase();
+  return (
+    !t ||
+    t === 'новая заметка' ||
+    t === 'первая заметка' ||
+    t === 'без названия' ||
+    t === 'new note' ||
+    t === 'first note' ||
+    t === 'untitled'
+  );
+}
 
 function cleanTopicFromPrompt(prompt: string): string {
   return prompt
     .replace(
-      /^(сделай|напиши|составь|подготовь|разбери|объясни|распиши|оформи|сгенерируй)\s+(пожалуйста\s+)?(краткий\s+|структурированный\s+)?(конспект|выжимку|план|структуру\s+доклада|тезисы|шпаргалку|идею)\s*(по\s+теме|про|о|об|для|на\s+тему)?\s*/i,
+      /^(сделай|напиши|составь|подготовь|разбери|объясни|распиши|оформи|сгенерируй|make|write|create|explain|outline|summarize)\s+(пожалуйста\s+|please\s+)?(краткий\s+|структурированный\s+|short\s+|structured\s+)?(конспект|выжимку|план|структуру\s+доклада|тезисы|шпаргалку|study\s+notes|summary|outline|notes)\s*(по\s+теме|про|о|об|для|on|about|of|for)?\s*/i,
       ''
     )
     .replace(/[«»"?.!]+$/g, '')
@@ -355,40 +361,61 @@ function cleanTopicFromPrompt(prompt: string): string {
 function buildResponse(
   m: LoadedModel,
   prompt: string,
+  uiLocale: 'ru' | 'en',
   noteTitle: string,
   noteLines: string[],
   ragHits: { title: string; snippets: string[] }[]
 ): { text: string; capabilityLimited: boolean } {
+  const lang = detectPromptLang(prompt, uiLocale);
   const sparse = tokenizeSparse(prompt, m.manifest.featureDim);
   const pred = runIntentAndDomain(m, sparse);
 
-  // Guardrail for tasks beyond lightweight smartphone note model compute
+  // Honest capability limit notice
   if (pred.intent === 'unsupported_heavy' && pred.intentConf >= 0.45) {
+    if (lang === 'en') {
+      return {
+        capabilityLimited: true,
+        text: [
+          '### Atelier Model Power Limit',
+          '',
+          'I cannot reliably complete this request — **Atelier-Bilingual-v3** is a compact (~3.6 MB) neural model built to stay ultra-light on smartphones without overheating or crashing.',
+          '',
+          'I do not have enough parameters for writing full software from scratch, multi-step calculus proofs, image generation, or open-world roleplay.',
+          '',
+          '**What I am trained for:**',
+          '- Structured **study notes** from a topic or idea',
+          '- Concise **extractive summaries** of your draft notes',
+          '- Turning rough thoughts into **report or project outlines**',
+        ].join('\n'),
+      };
+    }
     return {
       capabilityLimited: true,
       text: [
         '### Ограничение мощности модели Ательер',
         '',
-        'Я не смогу качественно выполнить этот запрос — **Ательер (Atelier-Mini-v1)** специально обучена как сверхлёгкая компактная модель (~4 МБ), чтобы не перегружать память смартфонов и не вылетать.',
+        'Я не смогу качественно выполнить этот запрос — **Ательер (Atelier-Bilingual-v3)** обучена как сверхлёгкая локальная модель (~3.6 МБ), чтобы телефон не тормозил и не вылетал.',
         '',
-        'У меня недостаточно параметров для сложного программирования с нуля, многошаговой высшей математики, генерации картинок или открытого ролевого чата.',
+        'У меня недостаточно параметров для полноценного программирования с нуля, сложных расчётов, генерации картинок или свободного болтливого чата.',
         '',
-        '**Зато я отлично справлюсь с этим:**',
-        '- Сделать структурированный **конспект** по теме или идее',
-        '- Выжать **главные тезисы** из твоего черновика заметки',
-        '- Разложить сырую мысль в **план доклада, курсовой или проекта**',
+        '**Зато я хорошо делаю вот это:**',
+        '- Структурированный **конспект** по теме или идее',
+        '- Краткую **выжимку** из твоего черновика заметки',
+        '- Чёткий **план доклада, курсовой или проекта**',
       ].join('\n'),
     };
   }
 
   if (pred.intent === 'greeting') {
+    if (lang === 'en') {
+      return {
+        capabilityLimited: false,
+        text: `Hi! I am **Atelier** (${m.manifest.modelName}). Give me a topic, paste lecture text, or share a rough idea — I will turn it into clean notes or a summary.`,
+      };
+    }
     return {
       capabilityLimited: false,
-      text: [
-        `Привет! Я **Ательер** — твоя компактная локальная модель (${m.manifest.modelName}, ${m.manifest.topics.length} предметных ядра).`,
-        '',
-        'Напиши тему, вставь черновик лекции или опиши идею — соберу структурированный конспект или выжимку прямо в твои заметки.',
-      ].join('\n'),
+      text: `Привет! Я **Ательер** (${m.manifest.modelName}). Напиши любую тему, вставь черновик или опиши идею — соберу структурированный конспект или выжимку.`,
     };
   }
 
@@ -397,7 +424,10 @@ function buildResponse(
     if (rawText.length < 25) {
       return {
         capabilityLimited: false,
-        text: `В заметке **«${noteTitle}»** пока почти нет текста для выжимки. Напиши пару абзацев или набросай мысли — и я выделю главное.`,
+        text:
+          lang === 'en'
+            ? 'This note does not have enough text to summarize yet. Write a couple of paragraphs first, and I will extract the key points.'
+            : 'В этой заметке пока мало текста для выжимки. Напиши пару абзацев или набросай мысли — и я выделю главное.',
       };
     }
 
@@ -405,111 +435,186 @@ function buildResponse(
       .flatMap((line) => line.split(/(?<=[.!?])\s+/))
       .map((s) => s.trim())
       .filter((s) => s.length >= 12);
-
     const titleWords = new Set(noteTitle.toLowerCase().split(/\s+/));
-    const scored = sentences.map((s, idx) => ({
-      s,
-      idx,
-      score: scoreSentenceSalience(m, s, idx / Math.max(1, sentences.length - 1), titleWords),
-    }));
-    const top = scored
+    const top = sentences
+      .map((s, idx) => ({
+        s,
+        idx,
+        score: scoreSentenceSalience(m, s, idx / Math.max(1, sentences.length - 1), titleWords),
+      }))
       .sort((a, b) => b.score - a.score)
-      .slice(0, Math.min(5, scored.length))
+      .slice(0, Math.min(5, sentences.length))
       .sort((a, b) => a.idx - b.idx);
 
+    const dom = (lang === 'en' ? DOMAIN_LABELS_EN : DOMAIN_LABELS_RU)[pred.domain] ?? '';
     return {
       capabilityLimited: false,
-      text: [
-        `## Краткая выжимка: ${noteTitle}`,
-        '',
-        ...top.map((item) => `- ${item.s}`),
-        '',
-        `> Определено нейросетью Ательер (область: *${DOMAIN_LABELS[pred.domain] ?? 'Общая'}*).`,
-      ].join('\n'),
+      text:
+        lang === 'en'
+          ? [
+              `## Summary: ${isPlaceholderTitle(noteTitle) ? 'Draft Note' : noteTitle}`,
+              '',
+              ...top.map((x) => `- ${x.s}`),
+              '',
+              `> Domain: *${dom}*`,
+            ].join('\n')
+          : [
+              `## Краткая выжимка: ${isPlaceholderTitle(noteTitle) ? 'Черновик' : noteTitle}`,
+              '',
+              ...top.map((x) => `- ${x.s}`),
+              '',
+              `> Область: *${dom}*`,
+            ].join('\n'),
     };
   }
 
-  // Note Q&A via local RAG
   if (pred.intent === 'note_qa' && ragHits.length > 0) {
     return {
       capabilityLimited: false,
-      text: [
-        '## Связи по твоим заметкам',
-        '',
-        ...ragHits.slice(0, 3).map((h) => {
-          const snip = h.snippets[0] ? ` — ${h.snippets[0].slice(0, 140)}` : '';
-          return `- **[[${h.title}]]**${snip}`;
-        }),
-      ].join('\n'),
+      text:
+        lang === 'en'
+          ? [
+              '## Related Notes in Your Corpus',
+              '',
+              ...ragHits.slice(0, 3).map((h) => `- **[[${h.title}]]** — ${h.snippets[0]?.slice(0, 140) || ''}`),
+            ].join('\n')
+          : [
+              '## Связи по твоей базе заметок',
+              '',
+              ...ragHits.slice(0, 3).map((h) => `- **[[${h.title}]]** — ${h.snippets[0]?.slice(0, 140) || ''}`),
+            ].join('\n'),
     };
   }
 
-  // Check if query strongly matches a trained Knowledge Topic (or fallback to structured synthesis of user's idea)
   const matchedTopic = m.manifest.topics[pred.topicIndex];
   const promptLower = prompt.toLowerCase();
   const aliasHit = matchedTopic.aliases.some((a) => promptLower.includes(a.toLowerCase()));
   const topicStrong = pred.topicSim >= 0.42 || aliasHit;
 
+  const cleanedPromptTopic = cleanTopicFromPrompt(prompt);
+  const effectiveSubject =
+    (!isPlaceholderTitle(cleanedPromptTopic) ? cleanedPromptTopic : '') ||
+    (!isPlaceholderTitle(noteTitle) ? noteTitle : '') ||
+    noteLines.find((l) => l.trim().length > 4)?.slice(0, 48) ||
+    '';
+
   if (pred.intent === 'idea_plan') {
-    const subject = cleanTopicFromPrompt(prompt) || noteTitle || 'Новая идея';
+    if (!effectiveSubject && !topicStrong) {
+      return {
+        capabilityLimited: false,
+        text:
+          lang === 'en'
+            ? 'Tell me the subject or describe your rough idea in one sentence — I will build a clean report or project plan.'
+            : 'Напиши тему или суть идеи в одном предложении — я соберу по ней чёткий план доклада или проекта.',
+      };
+    }
+    const subj = effectiveSubject || (lang === 'en' ? matchedTopic.titleEn || matchedTopic.title : matchedTopic.title);
+    const pts = lang === 'en' ? matchedTopic.pointsEn || matchedTopic.points : matchedTopic.points;
+    if (lang === 'en') {
+      return {
+        capabilityLimited: false,
+        text: [
+          `## Outline & Report Plan: ${subj}`,
+          '',
+          '### 1. Core Thesis & Goal',
+          `- Define the problem **«${subj}»** addresses in 1–2 sentences.`,
+          `- Context domain: ${DOMAIN_LABELS_EN[pred.domain] ?? 'Project'}.`,
+          '',
+          '### 2. 4-Step Structure',
+          '- **Hook & Problem:** why this topic matters right now.',
+          '- **Mechanism:** how it works under the hood.',
+          '- **Concrete Example:** practical walkthrough or demo.',
+          '- **Takeaways & Limits:** clear conclusions and next steps.',
+          ...(topicStrong ? ['', '### Reference Points', ...pts.map((p) => `- ${p}`)] : []),
+        ].join('\n'),
+      };
+    }
     return {
       capabilityLimited: false,
       text: [
-        `## Структура идеи / доклада: ${subject}`,
+        `## План доклада / идеи: ${subj}`,
         '',
-        '### 1. Суть и задача',
-        `- **Главная цель:** сформулировать ценность темы «${subject}» в 1–2 понятных тезисах.`,
-        `- **Контекст области:** ${DOMAIN_LABELS[pred.domain] ?? 'Проектная работа'}.`,
+        '### 1. Суть и цель',
+        `- Сформулируй главную ценность темы **«${subj}»** в 1–2 тезисах.`,
+        `- Направление: ${DOMAIN_LABELS_RU[pred.domain] ?? 'Проект'}.`,
         '',
         '### 2. Логика изложения (4 шага)',
-        '- **Введение:** почему это важно сейчас и какую проблему закрывает.',
-        '- **Ключевая механика:** как это устроено внутри и за счёт чего работает.',
-        '- **Практический пример:** демонстрация сценария использования на реальном кейсе.',
-        '- **Вывод и ограничения:** честные границы подхода и следующие шаги.',
-        ...(topicStrong
-          ? ['', `### Опорные тезисы по теме «${matchedTopic.title}»`, ...matchedTopic.points.map((p) => `- ${p}`)]
-          : []),
+        '- **Введение:** какую проблему или вопрос это закрывает.',
+        '- **Механика:** из каких частей состоит и за счёт чего работает.',
+        '- **Практический пример:** понятный кейс или демонстрация.',
+        '- **Итог и границы:** выводы и следующие шаги.',
+        ...(topicStrong ? ['', '### Опорные тезисы', ...pts.map((p) => `- ${p}`)] : []),
       ].join('\n'),
     };
   }
 
-  // Conspect generation
+  // Conspect
   if (topicStrong) {
+    const tTitle = lang === 'en' ? matchedTopic.titleEn || matchedTopic.title : matchedTopic.title;
+    const tPts = lang === 'en' ? matchedTopic.pointsEn || matchedTopic.points : matchedTopic.points;
+    const tConc = lang === 'en' ? matchedTopic.conclusionEn || matchedTopic.conclusion : matchedTopic.conclusion;
     return {
       capabilityLimited: false,
-      text: [
-        `## Конспект: ${matchedTopic.title}`,
-        '',
-        '### Основные положения',
-        ...matchedTopic.points.map((p) => `- ${p}`),
-        '',
-        '### Главное для запоминания',
-        `> ${matchedTopic.conclusion}`,
-      ].join('\n'),
+      text:
+        lang === 'en'
+          ? [
+              `## Study Notes: ${tTitle}`,
+              '',
+              '### Key Concepts',
+              ...tPts.map((p) => `- ${p}`),
+              '',
+              '### Core Takeaway',
+              `> ${tConc}`,
+            ].join('\n')
+          : [
+              `## Конспект: ${tTitle}`,
+              '',
+              '### Основные положения',
+              ...tPts.map((p) => `- ${p}`),
+              '',
+              '### Главное для запоминания',
+              `> ${tConc}`,
+            ].join('\n'),
     };
   }
 
-  // Arbitrary custom topic / user draft structuring
-  const subject = cleanTopicFromPrompt(prompt) || noteTitle;
-  const noteSnippets = noteLines.filter((l) => l.trim().length > 8).slice(0, 5);
+  if (!effectiveSubject) {
+    return {
+      capabilityLimited: false,
+      text:
+        lang === 'en'
+          ? 'Your current note is still empty and has no custom title. Write what topic you want notes on (e.g. *Neural networks* or *Roman Republic*) directly in chat.'
+          : 'Текущая заметка пока пустая и без своей темы. Просто напиши в чат тему, по которой нужен конспект — например: *нейросети*, *термодинамика* или *Древний Рим*.',
+    };
+  }
+
+  const noteSnips = noteLines.filter((l) => l.trim().length > 8).slice(0, 5);
   return {
     capabilityLimited: false,
-    text: [
-      `## Конспект: ${subject}`,
-      '',
-      `> Область знаний: **${DOMAIN_LABELS[pred.domain] ?? 'Общая'}**`,
-      '',
-      '### Ключевая структура',
-      `- **Определение и предмет:** базовая суть понятия «${subject}» и границы применения.`,
-      '- **Механизм и принципы:** из каких элементов состоит и как они взаимодействуют между собой.',
-      '- **Практика:** где встречается в реальных задачах и на что обратить внимание.',
-      ...(noteSnippets.length > 0
-        ? ['', '### Тезисы из твоего текста', ...noteSnippets.map((s) => `- ${s.slice(0, 180)}`)]
-        : [
+    text:
+      lang === 'en'
+        ? [
+            `## Study Notes: ${effectiveSubject}`,
             '',
-            '*Подсказка: Ательер — компактная локальная модель без доступа к большим серверам. Если добавить свои черновые тезисы в заметку, я сожму и упорядочу их точнее.*',
-          ]),
-    ].join('\n'),
+            `> Domain: **${DOMAIN_LABELS_EN[pred.domain] ?? 'General'}**`,
+            '',
+            '### Core Structure',
+            `- **Definition & Scope:** what «${effectiveSubject}» is and where it applies.`,
+            '- **Key Principles:** core building blocks and cause-effect links.',
+            '- **Practice:** real-world examples and common pitfalls.',
+            ...(noteSnips.length > 0 ? ['', '### Highlights from Your Draft', ...noteSnips.map((s) => `- ${s.slice(0, 180)}`)] : []),
+          ].join('\n')
+        : [
+            `## Конспект: ${effectiveSubject}`,
+            '',
+            `> Область знаний: **${DOMAIN_LABELS_RU[pred.domain] ?? 'Общая'}**`,
+            '',
+            '### Ключевая структура',
+            `- **Суть и границы:** что означает «${effectiveSubject}» и где применяется.`,
+            '- **Механизм и принципы:** из каких элементов состоит и как они связаны.',
+            '- **Практика:** реальные примеры и на что обратить внимание.',
+            ...(noteSnips.length > 0 ? ['', '### Из твоего черновика', ...noteSnips.map((s) => `- ${s.slice(0, 180)}`)] : []),
+          ].join('\n'),
   };
 }
 
@@ -518,39 +623,31 @@ self.onmessage = (e: MessageEvent) => {
   if (msg.type === 'init') {
     try {
       model = parseATLM(msg.buffer as ArrayBuffer);
-      self.postMessage({
-        type: 'ready',
-        modelName: model.manifest.modelName,
-        topicCount: model.manifest.topics.length,
-      });
+      self.postMessage({ type: 'ready', modelName: model.manifest.modelName });
     } catch (err) {
-      self.postMessage({
-        type: 'error',
-        error: err instanceof Error ? err.message : String(err),
-      });
+      self.postMessage({ type: 'error', error: err instanceof Error ? err.message : String(err) });
     }
     return;
   }
-
   if (msg.type === 'unload') {
     model = null;
     self.postMessage({ type: 'unloaded' });
     return;
   }
-
   if (msg.type === 'generate') {
     if (!model) {
       self.postMessage({
         type: 'result',
         requestId: msg.requestId,
         capabilityLimited: true,
-        text: 'Модель Ательер ещё не загружена. Нажми «Установить модель» в верхней карточке.',
+        text: msg.locale === 'en' ? 'Model is not loaded yet.' : 'Модель ещё не загружена.',
       });
       return;
     }
     const res = buildResponse(
       model,
       msg.prompt,
+      msg.locale === 'en' ? 'en' : 'ru',
       msg.noteTitle,
       msg.noteLines,
       msg.ragHits

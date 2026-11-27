@@ -109,8 +109,8 @@ public class AtelierDownloadService extends Service {
             //noinspection ResultOfMethodCallIgnored
             modelsDir.mkdirs();
         }
-        File partFile = new File(modelsDir, "atelier-v1.bin.part");
-        File finalFile = new File(modelsDir, "atelier-v1.bin");
+        File partFile = new File(modelsDir, "atelier-v3.bin.part");
+        File finalFile = new File(modelsDir, "atelier-v3.bin");
         HttpURLConnection conn = null;
 
         try {

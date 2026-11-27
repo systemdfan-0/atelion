@@ -4,14 +4,17 @@ import {
   Copy,
   Download,
   FilePlus2,
+  PanelTop,
   Send,
   Sparkles,
   Square,
   Trash2,
   X,
 } from 'lucide-react';
-import type { AIMessage, ModelDownloadState, NotePage } from '../types';
+import type { AIMessage, Locale, ModelDownloadState, NotePage } from '../types';
 import { createId } from '../lib/storage';
+import { useStrings } from '../lib/i18n';
+import { getNoteDisplayTitle } from '../lib/rag';
 import {
   askAtelier,
   cancelModelDownload,
@@ -23,9 +26,11 @@ import {
 interface AIDrawerProps {
   open: boolean;
   onClose: () => void;
+  locale: Locale;
   currentNote: NotePage;
   allNotes: NotePage[];
   onInsertMarkdownBlocks: (markdown: string) => void;
+  onPinToAiLayer: (markdown: string) => void;
   onSelectNote: (noteId: string) => void;
   pendingPrompt?: string | null;
   onConsumePendingPrompt?: () => void;
@@ -48,7 +53,7 @@ function renderFormattedLine(line: string, keyPrefix: number) {
   });
 }
 
-function renderAIMarkdown(text: string) {
+export function renderAIMarkdown(text: string) {
   return text.split('\n').map((line, i) => {
     const trimmed = line.trim();
     if (!trimmed) return <div key={i} style={{ height: 6 }} />;
@@ -67,7 +72,7 @@ function renderAIMarkdown(text: string) {
           style={{
             fontFamily: 'var(--font-display)',
             fontWeight: 700,
-            fontSize: 18,
+            fontSize: 18.5,
             marginTop: 4,
           }}
         >
@@ -110,20 +115,26 @@ function formatMB(bytes: number): string {
 export const AIDrawer: React.FC<AIDrawerProps> = ({
   open,
   onClose,
+  locale,
   currentNote,
   allNotes,
   onInsertMarkdownBlocks,
+  onPinToAiLayer,
   onSelectNote,
   pendingPrompt,
   onConsumePendingPrompt,
 }) => {
+  const s = useStrings(locale);
   const [messages, setMessages] = useState<AIMessage[]>([]);
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [insertedId, setInsertedId] = useState<string | null>(null);
   const [modelState, setModelState] = useState<ModelDownloadState | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     return subscribeModelState(setModelState);
@@ -147,11 +158,13 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
     };
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
+    if (inputRef.current) inputRef.current.style.height = '40px';
     setIsGenerating(true);
 
     try {
       const res = await askAtelier({
         prompt: clean,
+        locale,
         currentNote,
         allNotes,
       });
@@ -163,6 +176,21 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           content: res.text,
           sources: res.sources,
           capabilityLimited: res.capabilityLimited,
+          createdAt: Date.now(),
+        },
+      ]);
+    } catch (err) {
+      const errText = err instanceof Error ? err.message : String(err);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: createId('msg'),
+          role: 'assistant',
+          content:
+            locale === 'en'
+              ? `Could not run Atelier model: ${errText}`
+              : `Не удалось запустить модель Ательер: ${errText}`,
+          capabilityLimited: true,
           createdAt: Date.now(),
         },
       ]);
@@ -185,15 +213,35 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
   const isDownloading = st?.status === 'downloading';
   const isReady = st?.status === 'ready';
 
+  const displayTitle = getNoteDisplayTitle(currentNote, locale);
+  const hasRealTopic =
+    displayTitle !== s.untitledNote &&
+    displayTitle.toLowerCase() !== 'первая заметка' &&
+    displayTitle.toLowerCase() !== 'first note' &&
+    displayTitle.toLowerCase() !== 'новая заметка' &&
+    displayTitle.toLowerCase() !== 'new note';
+
+  const quickChips = hasRealTopic
+    ? [
+        `${s.promptOutlineSelected} «${displayTitle}»`,
+        s.promptSummary,
+        s.promptPlan,
+      ]
+    : [
+        locale === 'en' ? 'Make study notes on Neural Networks' : 'Сделай конспект про нейросети',
+        locale === 'en' ? 'Make study notes on Ancient Rome' : 'Сделай конспект про Древний Рим',
+        s.promptSummary,
+      ];
+
   return (
-    <aside className="ai-drawer" aria-label="Помощник Ательер">
-      {/* Header */}
+    <aside className="ai-drawer" aria-label={s.atelierTab}>
+      {/* Header with mobile safe-area inset */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '14px 16px',
+          padding: 'calc(12px + env(safe-area-inset-top)) 16px 12px',
           borderBottom: '1px solid var(--border-soft)',
         }}
       >
@@ -212,22 +260,22 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
             <Sparkles size={17} />
           </div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 15.5, lineHeight: 1.15 }}>Ательер</div>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
-              Свой локальный ИИ · для конспектов и идей
+            <div style={{ fontWeight: 700, fontSize: 15.5, lineHeight: 1.15 }}>
+              {s.atelierTab}
             </div>
+            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{s.atelierSubtitle}</div>
           </div>
         </div>
 
-        <button type="button" className="icon-btn ghost" onClick={onClose} title="Закрыть">
+        <button type="button" className="icon-btn ghost" onClick={onClose} aria-label="Close">
           <X size={17} />
         </button>
       </div>
 
-      {/* Model Lifecycle Card (Background Download + Cancel Button) */}
+      {/* Model Card */}
       <div
         style={{
-          padding: '12px 14px',
+          padding: '11px 14px',
           borderBottom: '1px solid var(--border-soft)',
           background: 'var(--surface-primary)',
           display: 'flex',
@@ -239,19 +287,19 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           <div>
             <div style={{ fontSize: 12.5, fontWeight: 700 }}>
               {isReady
-                ? 'Модель Ательер v1 установлена'
+                ? s.modelReady
                 : isDownloading
-                ? `Фоновая установка… ${st?.progress ?? 0}%`
-                : 'Модель Ательер v1 (~3.6 МБ)'}
+                ? `${s.modelDownloading} ${st?.progress ?? 0}%`
+                : s.modelNotInstalled}
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
               {isReady
-                ? `Офлайн · без нагрузки на телефон (${formatMB(st?.sizeBytes || 3800000)} МБ)`
+                ? `${s.modelReadyHint} (${formatMB(st?.sizeBytes || 3700000)} MB)`
                 : isDownloading
-                ? `${formatMB(st?.downloadedBytes || 0)} МБ${
-                    st?.totalBytes ? ` / ${formatMB(st.totalBytes)} МБ` : ''
-                  } · не прервётся при сворачивании`
-                : 'Обучена специально для конспектов и выжимок'}
+                ? `${formatMB(st?.downloadedBytes || 0)} MB${
+                    st?.totalBytes ? ` / ${formatMB(st.totalBytes)} MB` : ''
+                  } · ${s.modelDownloadingHint}`
+                : s.modelIdleHint}
             </div>
           </div>
 
@@ -260,7 +308,6 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
               type="button"
               className="icon-btn ghost"
               style={{ height: 32, padding: '0 8px' }}
-              title="Удалить файл модели"
               onClick={removeInstalledModel}
             >
               <Trash2 size={14} />
@@ -269,14 +316,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
         </div>
 
         {isDownloading && (
-          <div
-            style={{
-              height: 6,
-              borderRadius: 99,
-              background: 'var(--border-soft)',
-              overflow: 'hidden',
-            }}
-          >
+          <div style={{ height: 6, borderRadius: 99, background: 'var(--border-soft)', overflow: 'hidden' }}>
             <div
               style={{
                 width: `${Math.max(6, st?.progress ?? 0)}%`,
@@ -289,9 +329,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
         )}
 
         {st?.status === 'error' && st.error && (
-          <div style={{ fontSize: 12, color: '#c43e33', fontWeight: 600 }}>
-            Ошибка загрузки: {st.error}
-          </div>
+          <div style={{ fontSize: 12, color: '#c43e33', fontWeight: 600 }}>{st.error}</div>
         )}
 
         {!isReady && !isDownloading && (
@@ -302,7 +340,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
             onClick={startModelDownload}
           >
             <Download size={15} />
-            <span>Установить модель Ательер</span>
+            <span>{s.installModel}</span>
           </button>
         )}
 
@@ -319,12 +357,12 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
             onClick={cancelModelDownload}
           >
             <Square size={14} fill="currentColor" />
-            <span>Остановить установку</span>
+            <span>{s.stopInstall}</span>
           </button>
         )}
       </div>
 
-      {/* Messages */}
+      {/* Chat Thread */}
       <div
         ref={scrollRef}
         style={{
@@ -337,17 +375,12 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
         }}
       >
         {messages.length === 0 ? (
-          <div style={{ padding: '12px 4px' }}>
+          <div style={{ padding: '8px 2px' }}>
             <p style={{ fontSize: 13.5, color: 'var(--ink-secondary)', marginTop: 0 }}>
-              Помогу по заметке <b>«{currentNote.title}»</b>: соберу конспект, сделаю выжимку или
-              структурирую идею.
+              {s.atelierEmptyPrompt}
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 10 }}>
-              {[
-                `Сделай конспект по теме «${currentNote.title}»`,
-                'Сделай краткую выжимку этой заметки',
-                `Оформи структуру доклада по идее «${currentNote.title}»`,
-              ].map((q) => (
+              {quickChips.map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -376,10 +409,8 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                 maxWidth: m.role === 'user' ? '85%' : '100%',
                 padding: '11px 14px',
                 borderRadius: 16,
-                background:
-                  m.role === 'user' ? 'var(--accent)' : 'var(--surface-primary)',
-                color:
-                  m.role === 'user' ? 'var(--accent-contrast)' : 'var(--ink-primary)',
+                background: m.role === 'user' ? 'var(--accent)' : 'var(--surface-primary)',
+                color: m.role === 'user' ? 'var(--accent-contrast)' : 'var(--ink-primary)',
                 border: m.role === 'user' ? 'none' : '1px solid var(--border-soft)',
                 fontSize: 13.5,
                 whiteSpace: 'pre-wrap',
@@ -399,15 +430,15 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                     borderTop: '1px dashed var(--border-soft)',
                   }}
                 >
-                  {m.sources.map((s) => (
+                  {m.sources.map((src) => (
                     <button
-                      key={s.id}
+                      key={src.id}
                       type="button"
                       className="tag-pill"
                       style={{ border: 0, cursor: 'pointer' }}
-                      onClick={() => onSelectNote(s.id)}
+                      onClick={() => onSelectNote(src.id)}
                     >
-                      {s.icon} {s.title}
+                      {src.icon} {src.title}
                     </button>
                   ))}
                 </div>
@@ -419,10 +450,27 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                     type="button"
                     className="icon-btn"
                     style={{ height: 30, fontSize: 12 }}
-                    onClick={() => onInsertMarkdownBlocks(m.content)}
+                    onClick={() => {
+                      onPinToAiLayer(m.content);
+                      setPinnedId(m.id);
+                      setTimeout(() => setPinnedId(null), 1600);
+                    }}
+                  >
+                    <PanelTop size={13} style={{ color: 'var(--accent)' }} />
+                    <span>{pinnedId === m.id ? s.pinnedToAiLayer : s.pinToAiLayer}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ height: 30, fontSize: 12 }}
+                    onClick={() => {
+                      onInsertMarkdownBlocks(m.content);
+                      setInsertedId(m.id);
+                      setTimeout(() => setInsertedId(null), 1600);
+                    }}
                   >
                     <FilePlus2 size={13} />
-                    <span>Вставить в заметку</span>
+                    <span>{insertedId === m.id ? s.inserted : s.insertIntoNote}</span>
                   </button>
                   <button
                     type="button"
@@ -435,58 +483,84 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                     }}
                   >
                     {copiedId === m.id ? <Check size={13} /> : <Copy size={13} />}
-                    <span>{copiedId === m.id ? 'Скопировано' : 'Копировать'}</span>
+                    <span>{copiedId === m.id ? s.copied : s.copy}</span>
                   </button>
                 </div>
               )}
             </div>
           ))
         )}
+
+        {isGenerating && (
+          <div
+            style={{
+              alignSelf: 'flex-start',
+              padding: '9px 14px',
+              borderRadius: 14,
+              background: 'var(--surface-primary)',
+              border: '1px solid var(--border-soft)',
+              fontSize: 13,
+              color: 'var(--ink-muted)',
+            }}
+          >
+            ✦ {s.atelierThinking}
+          </div>
+        )}
       </div>
 
-      {/* Composer */}
+      {/* Crisp single-line auto-growing Composer */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           sendPrompt(input);
         }}
         style={{
-          padding: '12px 14px calc(12px + env(safe-area-inset-bottom))',
+          padding: '10px 14px calc(12px + env(safe-area-inset-bottom))',
           borderTop: '1px solid var(--border-soft)',
           display: 'flex',
           gap: 8,
           alignItems: 'flex-end',
+          background: 'var(--surface-elevated)',
         }}
       >
         <textarea
+          ref={inputRef}
           rows={1}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            e.target.style.height = '40px';
+            e.target.style.height = `${Math.min(110, Math.max(40, e.target.scrollHeight))}px`;
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               sendPrompt(input);
             }
           }}
-          placeholder="Спросить Ательер или дать тему конспекта…"
+          placeholder={s.composerPlaceholder}
           style={{
             flex: 1,
-            padding: '10px 12px',
+            height: 40,
+            minHeight: 40,
+            maxHeight: 110,
+            padding: '10px 13px',
             borderRadius: 14,
             border: '1px solid var(--border-soft)',
             background: 'var(--surface-primary)',
-            fontSize: 13.5,
+            fontSize: 14,
+            lineHeight: '20px',
             resize: 'none',
-            maxHeight: 110,
             outline: 'none',
+            overflowY: 'auto',
           }}
         />
         <button
           type="submit"
           className="icon-btn primary"
-          style={{ height: 40, width: 42, padding: 0 }}
+          style={{ height: 40, width: 42, padding: 0, flexShrink: 0 }}
           disabled={isGenerating || !input.trim()}
-          aria-label="Отправить"
+          aria-label="Send"
         >
           <Send size={16} />
         </button>

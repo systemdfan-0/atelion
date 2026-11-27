@@ -1,77 +1,122 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Orbit, RotateCcw, Search } from 'lucide-react';
-import type { ArtTheme, NotePage } from '../types';
-import { extractWikiLinks } from '../lib/rag';
+import { Minus, Orbit, Pause, Play, Plus, RotateCcw, Search } from 'lucide-react';
+import type { ArtTheme, Locale, NotePage } from '../types';
+import { useStrings } from '../lib/i18n';
+import { computeSemanticRelatedNotes, getNoteDisplayTitle } from '../lib/rag';
 
 interface SolarSystemViewProps {
   notes: NotePage[];
   activeNoteId: string;
   theme: ArtTheme;
+  locale: Locale;
   profileName: string;
   onSelectNote: (noteId: string) => void;
 }
 
 interface OrbitPlanet {
   id: string;
-  tag: string;
+  label: string;
   orbitRadius: number;
   baseAngle: number;
   speed: number;
   color: string;
-  moons: { note: NotePage; moonRadius: number; moonAngle: number; size: number }[];
+  todoDoneRatio: number;
+  moons: { note: NotePage; title: string; moonRadius: number; moonAngle: number; size: number }[];
+}
+
+function hexToRgba(color: string, alpha: number): string {
+  const m = color.trim().match(/^#([0-9a-f]{6})$/i);
+  if (!m) return `rgba(194, 87, 54, ${alpha})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
 export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
   notes,
   activeNoteId,
   theme,
+  locale,
   profileName,
   onSelectNote,
 }) => {
+  const s = useStrings(locale);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const zoomActionRef = useRef<((factor: number) => void) | null>(null);
+  const centerActionRef = useRef<(() => void) | null>(null);
+
   const [filter, setFilter] = useState('');
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
-  const [resetTick, setResetTick] = useState(0);
+  const [animateOrbits, setAnimateOrbits] = useState(false);
 
-  // Organize arbitrary scale of knowledge blobs into Keplerian planets (tag clusters / hubs) & moons (notes)
+  const visibleNotes = useMemo(() => notes.filter((n) => !n.trashed), [notes]);
+
+  // Precompute semantic bridges across notes automatically (MindCorpus layer)
+  const semanticLinks = useMemo(() => {
+    const pairs: Array<{ aId: string; bId: string; sim: number }> = [];
+    const seen = new Set<string>();
+    for (const n of visibleNotes) {
+      const rel = computeSemanticRelatedNotes(n, visibleNotes, 2);
+      for (const r of rel) {
+        const key = [n.id, r.note.id].sort().join('::');
+        if (!seen.has(key)) {
+          seen.add(key);
+          pairs.push({ aId: n.id, bId: r.note.id, sim: r.similarity });
+        }
+      }
+    }
+    return pairs;
+  }, [visibleNotes]);
+
   const planets = useMemo<OrbitPlanet[]>(() => {
     const clusterMap = new Map<string, NotePage[]>();
-    for (const n of notes) {
-      const primaryTag = n.tags[0]?.trim().toLowerCase() || 'общие';
-      const list = clusterMap.get(primaryTag) ?? [];
+    for (const n of visibleNotes) {
+      const key =
+        n.folder?.trim() ||
+        n.tags[0]?.trim() ||
+        (locale === 'en' ? 'Inbox' : 'Общее');
+      const list = clusterMap.get(key) ?? [];
       list.push(n);
-      clusterMap.set(primaryTag, list);
+      clusterMap.set(key, list);
     }
 
     const clusters = Array.from(clusterMap.entries()).sort((a, b) => b[1].length - a[1].length);
     const palette = theme.palettePreview;
 
-    return clusters.map(([tag, group], idx) => {
-      const orbitRadius = 92 + idx * 62;
+    return clusters.map(([groupLabel, group], idx) => {
+      const orbitRadius = 115 + idx * 78;
       const baseAngle = ((idx * 137.5) % 360) * (Math.PI / 180);
-      const speed = 0.08 / Math.sqrt(idx + 1);
+      const speed = 0.045 / Math.sqrt(idx + 1);
+
+      let todos = 0;
+      let doneTodos = 0;
       const moons = group.map((note, mIdx) => {
-        const links = extractWikiLinks(note).length;
-        const blocksCount = note.blocks.length;
+        for (const b of note.blocks) {
+          if (b.type === 'todo') {
+            todos++;
+            if (b.checked) doneTodos++;
+          }
+        }
         return {
           note,
-          moonRadius: 24 + Math.floor(mIdx / 6) * 18 + (mIdx % 2) * 5,
-          moonAngle: (mIdx / Math.max(1, group.length)) * Math.PI * 2,
-          size: Math.min(13, 6 + Math.floor((links + blocksCount) / 3)),
+          title: getNoteDisplayTitle(note, locale),
+          moonRadius: 34 + Math.floor(mIdx / 6) * 24,
+          moonAngle: (mIdx / Math.max(1, group.length)) * Math.PI * 2 + 0.3,
+          size: Math.min(13, 7 + Math.floor(note.blocks.length / 3)),
         };
       });
 
       return {
-        id: `planet_${tag}`,
-        tag,
+        id: `planet_${groupLabel}`,
+        label: groupLabel,
         orbitRadius,
         baseAngle,
         speed,
-        color: palette[idx % palette.length],
+        color: palette[(idx + 1) % palette.length] || theme.cssVars['--accent'],
+        todoDoneRatio: todos > 0 ? doneTodos / todos : 0,
         moons,
       };
     });
-  }, [notes, theme.palettePreview, resetTick]);
+  }, [visibleNotes, locale, theme.palettePreview, theme.cssVars]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -79,15 +124,17 @@ export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
 
     let camX = 0;
     let camY = 0;
-    let zoom = notes.length > 18 ? 0.72 : 0.95;
-    let panning = false;
-    let moved = false;
-    let lastX = 0;
-    let lastY = 0;
-    let t = 0;
+    let zoom = visibleNotes.length > 16 ? 0.72 : 0.92;
+    let time = 0;
     let raf = 0;
-    let hitNodes: { x: number; y: number; r: number; noteId: string; title: string }[] = [];
     let hoveredId = '';
+    let hitNodes: { x: number; y: number; r: number; noteId: string; title: string }[] = [];
+
+    // True multi-touch pointer tracker (prevents two-finger pinch sideways fling!)
+    const pointers = new Map<number, { x: number; y: number }>();
+    let prevSingle: { x: number; y: number } | null = null;
+    let prevPinch: { midX: number; midY: number; dist: number } | null = null;
+    let movedSinceDown = false;
 
     const accent = theme.cssVars['--accent'];
     const ink = theme.cssVars['--ink-primary'];
@@ -110,6 +157,21 @@ export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
       if (!ctx) return;
 
       hitNodes = [];
+      const moonPos = new Map<string, { x: number; y: number }>();
+      const placedLabels: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+
+      const canPlaceLabel = (cx: number, cy: number, w: number, h: number) => {
+        const x1 = cx - w / 2 - 4;
+        const x2 = cx + w / 2 + 4;
+        const y1 = cy - h / 2 - 2;
+        const y2 = cy + h / 2 + 2;
+        for (const b of placedLabels) {
+          if (x1 < b.x2 && x2 > b.x1 && y1 < b.y2 && y2 > b.y1) return false;
+        }
+        placedLabels.push({ x1, y1, x2, y2 });
+        return true;
+      };
+
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, rect.width, rect.height);
@@ -118,131 +180,145 @@ export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
       ctx.scale(zoom, zoom);
       ctx.translate(camX, camY);
 
-      // Subtle background starlight dust (0 allocation static deterministic dots)
-      ctx.fillStyle = muted;
-      for (let s = 0; s < 36; s++) {
-        const sx = Math.sin(s * 91.7) * 520;
-        const sy = Math.cos(s * 53.3) * 420;
-        ctx.globalAlpha = 0.14;
-        ctx.beginPath();
-        ctx.arc(sx, sy, (s % 3) * 0.6 + 0.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Draw orbits first
+      // Clean orbit rings
       for (const p of planets) {
         ctx.beginPath();
         ctx.arc(0, 0, p.orbitRadius, 0, Math.PI * 2);
-        ctx.strokeStyle = p.color;
-        ctx.globalAlpha = 0.22;
+        ctx.strokeStyle = hexToRgba(p.color, 0.24);
         ctx.lineWidth = 1.2 / Math.max(0.5, zoom);
         ctx.setLineDash([4, 6]);
         ctx.stroke();
       }
       ctx.setLineDash([]);
 
-      // Draw Central Sun (User Core)
-      const sunGrad = ctx.createRadialGradient(0, 0, 6, 0, 0, 44);
-      sunGrad.addColorStop(0, '#fff7dc');
-      sunGrad.addColorStop(0.45, accent);
-      sunGrad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 0.9;
+      // Warm clean Central Sun (same-hue transparent falloff — zero muddy grey)
+      const sunGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, 48);
+      sunGrad.addColorStop(0, hexToRgba(accent, 0.42));
+      sunGrad.addColorStop(0.6, hexToRgba(accent, 0.14));
+      sunGrad.addColorStop(1, hexToRgba(accent, 0));
       ctx.fillStyle = sunGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.arc(0, 0, 48, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.globalAlpha = 1;
       ctx.beginPath();
       ctx.arc(0, 0, 22, 0, Math.PI * 2);
       ctx.fillStyle = accent;
       ctx.fill();
-      ctx.font = '700 11.5px Manrope, system-ui, sans-serif';
+      ctx.font = '700 12px Manrope, system-ui, sans-serif';
       ctx.fillStyle = ink;
       ctx.textAlign = 'center';
-      ctx.fillText(profileName || 'Ядро', 0, 34);
+      ctx.fillText(profileName || 'Atelion', 0, 36);
+      placedLabels.push({ x1: -44, y1: -24, x2: 44, y2: 44 });
 
-      // Draw Planets (tag clusters) & Moons (individual knowledge blobs)
-      for (const p of planets) {
-        const ang = p.baseAngle + t * p.speed;
+      // Compute moon coordinates first for semantic bridges
+      const planetPos = planets.map((p) => {
+        const ang = p.baseAngle + time * p.speed;
         const px = Math.cos(ang) * p.orbitRadius;
         const py = Math.sin(ang) * p.orbitRadius;
+        const moonCoords = p.moons.map((m, idx) => {
+          const mang = m.moonAngle + time * (0.14 + (idx % 3) * 0.03);
+          const mx = px + Math.cos(mang) * m.moonRadius;
+          const my = py + Math.sin(mang) * m.moonRadius;
+          moonPos.set(m.note.id, { x: mx, y: my });
+          return { m, mx, my, mang };
+        });
+        return { p, px, py, moonCoords };
+      });
 
-        // Planet core
-        ctx.globalAlpha = 0.85;
+      // MindCorpus semantic bridges between moons across planets
+      for (const link of semanticLinks) {
+        const a = moonPos.get(link.aId);
+        const b = moonPos.get(link.bId);
+        if (!a || !b) continue;
         ctx.beginPath();
-        ctx.arc(px, py, 11, 0, Math.PI * 2);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = hexToRgba(accent, 0.12 + link.sim * 0.25);
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+
+      // Draw Planets & Moons
+      for (const { p, px, py, moonCoords } of planetPos) {
+        // Planet
+        ctx.beginPath();
+        ctx.arc(px, py, 13, 0, Math.PI * 2);
         ctx.fillStyle = p.color;
         ctx.fill();
         ctx.strokeStyle = surface;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.2;
         ctx.stroke();
 
-        if (zoom >= 0.52) {
-          ctx.globalAlpha = 0.78;
-          ctx.font = '700 11px Manrope, system-ui, sans-serif';
-          ctx.fillStyle = ink;
-          ctx.fillText(`#${p.tag}`, px, py - 16);
+        // Task progress arc around planet
+        if (p.todoDoneRatio > 0) {
+          ctx.beginPath();
+          ctx.arc(px, py, 17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.todoDoneRatio);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
         }
 
-        // Moons (notes) orbiting this planet
-        for (let mIdx = 0; mIdx < p.moons.length; mIdx++) {
-          const m = p.moons[mIdx];
-          const mang = m.moonAngle + t * (0.28 + (mIdx % 3) * 0.05);
-          const mx = px + Math.cos(mang) * m.moonRadius;
-          const my = py + Math.sin(mang) * m.moonRadius;
+        if (zoom >= 0.45 && canPlaceLabel(px, py - 22, p.label.length * 7 + 14, 15)) {
+          ctx.font = '700 11.5px Manrope, system-ui, sans-serif';
+          ctx.fillStyle = ink;
+          ctx.fillText(p.label, px, py - 21);
+        }
 
+        // Moons
+        for (const { m, mx, my, mang } of moonCoords) {
           const match =
             !q ||
-            m.note.title.toLowerCase().includes(q) ||
+            m.title.toLowerCase().includes(q) ||
             m.note.tags.some((tg) => tg.toLowerCase().includes(q));
           const isActive = m.note.id === activeNoteId;
           const isHover = m.note.id === hoveredId;
 
-          // Tether
           ctx.beginPath();
           ctx.moveTo(px, py);
           ctx.lineTo(mx, my);
-          ctx.strokeStyle = p.color;
-          ctx.globalAlpha = match ? 0.25 : 0.06;
+          ctx.strokeStyle = hexToRgba(muted, match ? 0.3 : 0.08);
           ctx.lineWidth = 1;
           ctx.stroke();
 
-          ctx.globalAlpha = match ? 1 : 0.2;
+          ctx.globalAlpha = match ? 1 : 0.22;
           if (isActive || isHover) {
             ctx.beginPath();
             ctx.arc(mx, my, m.size + 6, 0, Math.PI * 2);
-            ctx.fillStyle = accent;
-            ctx.globalAlpha = 0.28;
+            ctx.fillStyle = hexToRgba(accent, 0.22);
             ctx.fill();
-            ctx.globalAlpha = match ? 1 : 0.2;
           }
 
           ctx.beginPath();
           ctx.arc(mx, my, m.size, 0, Math.PI * 2);
           ctx.fillStyle = isActive ? accent : surface;
           ctx.fill();
-          ctx.lineWidth = isActive || isHover ? 2.2 : 1.4;
+          ctx.lineWidth = isActive || isHover ? 2.2 : 1.5;
           ctx.strokeStyle = p.color;
           ctx.stroke();
 
-          // LOD: show labels cleanly when zoomed in, hovered, active, or small note count
-          const showLabel =
-            isActive || isHover || (match && (notes.length <= 16 || zoom >= 0.92));
-          if (showLabel) {
-            ctx.font = '600 11px Manrope, system-ui, sans-serif';
-            ctx.fillStyle = ink;
-            const label =
-              m.note.title.length > 22 ? m.note.title.slice(0, 20) + '…' : m.note.title;
-            ctx.fillText(`${m.note.icon} ${label}`, mx, my + m.size + 13);
+          // Outward radial label placement with collision check
+          const shouldLabel =
+            isActive || isHover || (match && (visibleNotes.length <= 16 || zoom >= 0.95));
+          if (shouldLabel) {
+            const label = m.title.length > 20 ? `${m.title.slice(0, 18)}…` : m.title;
+            const text = `${m.note.icon} ${label}`;
+            const lx = mx + Math.cos(mang) * (m.size + 14);
+            const ly = my + Math.sin(mang) * (m.size + 14) + 3;
+            if (isActive || isHover || canPlaceLabel(lx, ly, text.length * 6.4, 14)) {
+              ctx.font = '600 11px Manrope, system-ui, sans-serif';
+              ctx.fillStyle = ink;
+              ctx.fillText(text, lx, ly);
+            }
           }
+          ctx.globalAlpha = 1;
 
           hitNodes.push({
             x: mx,
             y: my,
-            r: m.size + 6,
+            r: Math.max(20, m.size + 8),
             noteId: m.note.id,
-            title: m.note.title,
+            title: m.title,
           });
         }
       }
@@ -250,12 +326,14 @@ export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
       ctx.restore();
     };
 
-    const tick = () => {
-      t += 0.014;
+    const scheduleDraw = () => {
       draw();
-      raf = requestAnimationFrame(tick);
+      if (animateOrbits) {
+        time += 0.014;
+        raf = requestAnimationFrame(scheduleDraw);
+      }
     };
-    raf = requestAnimationFrame(tick);
+    scheduleDraw();
 
     const toWorld = (sx: number, sy: number) => {
       const rect = canvas.getBoundingClientRect();
@@ -274,43 +352,126 @@ export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
       return null;
     };
 
+    const zoomAtScreenPoint = (factor: number, sx: number, sy: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const before = {
+        x: (sx - rect.width / 2) / zoom - camX,
+        y: (sy - rect.height / 2) / zoom - camY,
+      };
+      const nextZoom = Math.max(0.35, Math.min(2.6, zoom * factor));
+      zoom = nextZoom;
+      const after = {
+        x: (sx - rect.width / 2) / zoom - camX,
+        y: (sy - rect.height / 2) / zoom - camY,
+      };
+      camX += after.x - before.x;
+      camY += after.y - before.y;
+      if (!animateOrbits) draw();
+    };
+
+    zoomActionRef.current = (factor: number) => {
+      const rect = canvas.getBoundingClientRect();
+      zoomAtScreenPoint(factor, rect.width / 2, rect.height / 2);
+    };
+    centerActionRef.current = () => {
+      camX = 0;
+      camY = 0;
+      zoom = visibleNotes.length > 16 ? 0.72 : 0.92;
+      if (!animateOrbits) draw();
+    };
+
+    const getTwoPointers = () => {
+      const arr = Array.from(pointers.values());
+      const a = arr[0];
+      const b = arr[1];
+      return {
+        midX: (a.x + b.x) / 2,
+        midY: (a.y + b.y) / 2,
+        dist: Math.max(10, Math.hypot(b.x - a.x, b.y - a.y)),
+      };
+    };
+
     const onDown = (e: PointerEvent) => {
       canvas.setPointerCapture(e.pointerId);
       const rect = canvas.getBoundingClientRect();
-      lastX = e.clientX - rect.left;
-      lastY = e.clientY - rect.top;
-      moved = false;
-      panning = true;
+      const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      pointers.set(e.pointerId, pt);
+      movedSinceDown = false;
+
+      if (pointers.size === 1) {
+        prevSingle = pt;
+        prevPinch = null;
+      } else if (pointers.size === 2) {
+        prevSingle = null;
+        prevPinch = getTwoPointers();
+        movedSinceDown = true;
+      }
     };
 
     const onMove = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-      const dx = sx - lastX;
-      const dy = sy - lastY;
-      if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+      const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
-      if (panning) {
+      if (pointers.has(e.pointerId)) {
+        pointers.set(e.pointerId, pt);
+      }
+
+      if (pointers.size === 2) {
+        const cur = getTwoPointers();
+        if (prevPinch) {
+          // Pure pinch zoom anchored at finger midpoint + smooth midpoint pan
+          const dxMid = cur.midX - prevPinch.midX;
+          const dyMid = cur.midY - prevPinch.midY;
+          camX += dxMid / zoom;
+          camY += dyMid / zoom;
+          const scaleFactor = cur.dist / prevPinch.dist;
+          zoomAtScreenPoint(scaleFactor, cur.midX, cur.midY);
+        }
+        prevPinch = cur;
+        prevSingle = null;
+        return;
+      }
+
+      if (pointers.size === 1 && prevSingle) {
+        const dx = pt.x - prevSingle.x;
+        const dy = pt.y - prevSingle.y;
+        if (Math.abs(dx) + Math.abs(dy) > 3) movedSinceDown = true;
         camX += dx / zoom;
         camY += dy / zoom;
-      } else {
-        const h = hitTest(sx, sy);
+        prevSingle = pt;
+        if (!animateOrbits) draw();
+        return;
+      }
+
+      // Desktop hover
+      const h = hitTest(pt.x, pt.y);
+      if ((h?.noteId ?? '') !== hoveredId) {
         hoveredId = h?.noteId ?? '';
         setHoveredLabel(h ? h.title : null);
         canvas.style.cursor = h ? 'pointer' : 'grab';
+        if (!animateOrbits) draw();
       }
-      lastX = sx;
-      lastY = sy;
     };
 
     const onUp = (e: PointerEvent) => {
-      if (!moved) {
-        const rect = canvas.getBoundingClientRect();
-        const h = hitTest(e.clientX - rect.left, e.clientY - rect.top);
+      const rect = canvas.getBoundingClientRect();
+      const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+
+      if (!movedSinceDown && pointers.size === 1) {
+        const h = hitTest(pt.x, pt.y);
         if (h) onSelectNote(h.noteId);
       }
-      panning = false;
+
+      pointers.delete(e.pointerId);
+      if (pointers.size === 1) {
+        const rem = Array.from(pointers.values())[0];
+        prevSingle = rem;
+        prevPinch = null;
+        movedSinceDown = true; // prevent accidental tap after pinch ends
+      } else {
+        prevSingle = null;
+        prevPinch = null;
+      }
       try {
         canvas.releasePointerCapture(e.pointerId);
       } catch {}
@@ -318,8 +479,14 @@ export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      zoom = Math.max(0.32, Math.min(2.6, zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+      const rect = canvas.getBoundingClientRect();
+      zoomAtScreenPoint(e.deltaY > 0 ? 0.9 : 1.1, e.clientX - rect.left, e.clientY - rect.top);
     };
+
+    const ro = new ResizeObserver(() => {
+      if (!animateOrbits) draw();
+    });
+    ro.observe(canvas);
 
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMove);
@@ -329,72 +496,110 @@ export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
 
     return () => {
       cancelAnimationFrame(raf);
+      ro.disconnect();
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onUp);
       canvas.removeEventListener('wheel', onWheel);
     };
-  }, [planets, activeNoteId, theme, filter, profileName, notes.length, onSelectNote]);
+  }, [
+    planets,
+    semanticLinks,
+    activeNoteId,
+    theme,
+    filter,
+    profileName,
+    visibleNotes.length,
+    animateOrbits,
+    onSelectNote,
+  ]);
 
   return (
     <div
       className="note-sheet"
-      style={{ height: 'calc(100dvh - 120px)', display: 'flex', flexDirection: 'column' }}
+      style={{ height: 'calc(100dvh - 124px)', display: 'flex', flexDirection: 'column' }}
     >
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
-          padding: '14px 20px',
+          gap: 10,
+          padding: '12px 18px',
           borderBottom: '1px solid var(--border-soft)',
           flexWrap: 'wrap',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Orbit size={20} style={{ color: 'var(--accent)' }} />
+          <Orbit size={20} style={{ color: 'var(--accent)', flexShrink: 0 }} />
           <div>
             <div style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 700, lineHeight: 1.1 }}>
-              Солнечная система знаний
+              {s.orbitTitle}
             </div>
-            <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-              {hoveredLabel
-                ? `Открыть заметку: «${hoveredLabel}»`
-                : `Планеты — #теги (${planets.length}), спутники — заметки (${notes.length}). Крути масштаб или перетаскивай.`}
+            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+              {hoveredLabel || s.orbitHint}
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: 6,
               padding: '0 10px',
-              height: 36,
-              borderRadius: 12,
+              height: 34,
+              borderRadius: 11,
               border: '1px solid var(--border-soft)',
               background: 'var(--surface-primary)',
             }}
           >
-            <Search size={14} style={{ color: 'var(--ink-muted)' }} />
+            <Search size={13} style={{ color: 'var(--ink-muted)' }} />
             <input
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder="Найти планету / заметку…"
-              style={{ border: 0, background: 'transparent', outline: 'none', fontSize: 13, width: 170 }}
+              placeholder={s.orbitSearch}
+              style={{ border: 0, background: 'transparent', outline: 'none', fontSize: 12.5, width: 145 }}
             />
           </div>
+
           <button
             type="button"
             className="icon-btn"
-            onClick={() => setResetTick((v) => v + 1)}
-            title="Сбросить центр орбит"
+            style={{ height: 34, minWidth: 34, padding: '0 8px' }}
+            onClick={() => zoomActionRef.current?.(1.22)}
+            aria-label="Zoom in"
           >
-            <RotateCcw size={14} />
+            <Plus size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ height: 34, minWidth: 34, padding: '0 8px' }}
+            onClick={() => zoomActionRef.current?.(0.82)}
+            aria-label="Zoom out"
+          >
+            <Minus size={14} />
+          </button>
+          <button
+            type="button"
+            className={`icon-btn ${animateOrbits ? 'primary' : ''}`}
+            style={{ height: 34, minWidth: 34, padding: '0 8px' }}
+            onClick={() => setAnimateOrbits((a) => !a)}
+            title={s.orbitPlay}
+          >
+            {animateOrbits ? <Pause size={13} /> : <Play size={13} />}
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ height: 34, minWidth: 34, padding: '0 8px' }}
+            onClick={() => centerActionRef.current?.()}
+            title={s.orbitReset}
+          >
+            <RotateCcw size={13} />
           </button>
         </div>
       </div>
