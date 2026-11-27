@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpenText,
   Check,
   Copy,
   Download,
   FilePlus2,
   PanelTop,
   Send,
+  Settings2,
   Sparkles,
   Square,
   Trash2,
@@ -34,6 +36,7 @@ interface AIDrawerProps {
   onSelectNote: (noteId: string) => void;
   pendingPrompt?: string | null;
   onConsumePendingPrompt?: () => void;
+  onOpenAiSettings?: () => void;
 }
 
 function renderFormattedLine(line: string, keyPrefix: number) {
@@ -123,6 +126,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
   onSelectNote,
   pendingPrompt,
   onConsumePendingPrompt,
+  onOpenAiSettings,
 }) => {
   const s = useStrings(locale);
   const [messages, setMessages] = useState<AIMessage[]>([]);
@@ -146,7 +150,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
     }
   }, [messages, isGenerating]);
 
-  const sendPrompt = async (text: string) => {
+  const sendPrompt = async (text: string, mode: 'auto' | 'terms' = 'auto') => {
     const clean = text.trim();
     if (!clean || isGenerating) return;
 
@@ -167,6 +171,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
         locale,
         currentNote,
         allNotes,
+        mode,
       });
       setMessages((prev) => [
         ...prev,
@@ -176,6 +181,8 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           content: res.text,
           sources: res.sources,
           capabilityLimited: res.capabilityLimited,
+          suggestCloudSettings: res.suggestCloud,
+          fallbackPrompt: res.suggestCloud ? clean : undefined,
           createdAt: Date.now(),
         },
       ]);
@@ -398,6 +405,21 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                   ✦ {q}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => sendPrompt(s.promptTerms, 'terms')}
+                style={{
+                  textAlign: 'left',
+                  padding: '9px 12px',
+                  borderRadius: 13,
+                  border: '1px solid var(--border-soft)',
+                  background: 'var(--surface-primary)',
+                  fontSize: 13,
+                  color: 'var(--ink-primary)',
+                }}
+              >
+                ✦ {s.promptTerms}
+              </button>
             </div>
           </div>
         ) : (
@@ -418,6 +440,20 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
               }}
             >
               <div>{m.role === 'assistant' ? renderAIMarkdown(m.content) : m.content}</div>
+
+              {m.role === 'assistant' && m.suggestCloudSettings && onOpenAiSettings && (
+                <div style={{ marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ height: 30, fontSize: 12 }}
+                    onClick={onOpenAiSettings}
+                  >
+                    <Settings2 size={13} style={{ color: 'var(--accent)' }} />
+                    <span>{s.openAiSettingsBtn}</span>
+                  </button>
+                </div>
+              )}
 
               {m.role === 'assistant' && m.sources && m.sources.length > 0 && !m.capabilityLimited && (
                 <div
@@ -507,6 +543,40 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           </div>
         )}
       </div>
+
+      {/* Quick offline modes: summary & terms (work on the current note) */}
+      {messages.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            gap: 6,
+            padding: '8px 14px 0',
+            borderTop: '1px solid var(--border-soft)',
+            background: 'var(--surface-elevated)',
+          }}
+        >
+          <button
+            type="button"
+            className="icon-btn ghost"
+            style={{ height: 28, fontSize: 12 }}
+            disabled={isGenerating}
+            onClick={() => sendPrompt(s.promptSummary)}
+          >
+            <Sparkles size={12} style={{ color: 'var(--accent)' }} />
+            <span>{s.summaryModeBtn}</span>
+          </button>
+          <button
+            type="button"
+            className="icon-btn ghost"
+            style={{ height: 28, fontSize: 12 }}
+            disabled={isGenerating}
+            onClick={() => sendPrompt(s.promptTerms, 'terms')}
+          >
+            <BookOpenText size={12} style={{ color: 'var(--accent)' }} />
+            <span>{s.termsModeBtn}</span>
+          </button>
+        </div>
+      )}
 
       {/* Crisp single-line auto-growing Composer */}
       <form

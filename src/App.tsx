@@ -589,6 +589,7 @@ export function App() {
         }}
         pendingPrompt={pendingAIPrompt}
         onConsumePendingPrompt={() => setPendingAIPrompt(null)}
+        onOpenAiSettings={() => setProfileOpen(true)}
       />
 
       <ProfileModal

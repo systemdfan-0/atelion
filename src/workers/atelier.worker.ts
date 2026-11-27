@@ -358,14 +358,146 @@ function cleanTopicFromPrompt(prompt: string): string {
     .trim();
 }
 
+interface NoteBlockLite {
+  type: string;
+  text: string;
+}
+
+interface WorkerReply {
+  text: string;
+  capabilityLimited: boolean;
+  suggestCloud?: boolean;
+}
+
+const HEADING_TYPES = new Set(['h1', 'h2', 'h3']);
+const NON_PROSE_TYPES = new Set(['code', 'divider', 'table']);
+
+function splitSentences(text: string): string[] {
+  return text
+    .split('\n')
+    .flatMap((line) => line.split(/(?<=[.!?…])\s+/))
+    .map((x) => x.trim())
+    .filter((x) => x.length >= 12);
+}
+
+/** Сколько «своего» текста в заметке: всё, кроме заголовков, кода и разделителей. */
+function ownProseLength(blocks: NoteBlockLite[]): number {
+  return blocks
+    .filter((b) => !HEADING_TYPES.has(b.type) && !NON_PROSE_TYPES.has(b.type))
+    .reduce((acc, b) => acc + b.text.trim().length, 0);
+}
+
+/**
+ * Конспект строго из текста заметки: структура из заголовков h1–h3,
+ * главные предложения отбираются оценкой значимости P(sentence) модели.
+ * Ничего не добавляет от себя.
+ */
+function buildConspectFromNote(
+  m: LoadedModel,
+  lang: 'ru' | 'en',
+  noteTitle: string,
+  blocks: NoteBlockLite[]
+): string {
+  interface Sent {
+    s: string;
+    idx: number;
+    section: number;
+    score: number;
+  }
+  const headings: string[] = [];
+  const sents: Sent[] = [];
+  let section = -1;
+  for (const b of blocks) {
+    if (HEADING_TYPES.has(b.type)) {
+      if (b.text.trim()) {
+        headings.push(b.text.trim());
+        section = headings.length - 1;
+      }
+      continue;
+    }
+    if (NON_PROSE_TYPES.has(b.type)) continue;
+    for (const x of splitSentences(b.text)) {
+      sents.push({ s: x, idx: sents.length, section, score: 0 });
+    }
+  }
+
+  const titleWords = new Set(noteTitle.toLowerCase().split(/\s+/).filter(Boolean));
+  const total = sents.length;
+  for (const x of sents) {
+    x.score = scoreSentenceSalience(m, x.s, x.idx / Math.max(1, total - 1), titleWords);
+  }
+  const keep = Math.min(total, Math.max(3, Math.min(10, Math.ceil(total * 0.45))));
+  const chosen = new Set(
+    [...sents].sort((a, b) => b.score - a.score).slice(0, keep).map((x) => x.idx)
+  );
+
+  const title = isPlaceholderTitle(noteTitle) ? (lang === 'en' ? 'Draft Note' : 'Черновик') : noteTitle;
+  const out: string[] = [lang === 'en' ? `## Study Notes: ${title}` : `## Конспект: ${title}`, ''];
+
+  const intro = sents.filter((x) => x.section === -1 && chosen.has(x.idx));
+  if (intro.length > 0) {
+    out.push(...intro.map((x) => `- ${x.s}`), '');
+  }
+  headings.forEach((h, hi) => {
+    const inSection = sents.filter((x) => x.section === hi && chosen.has(x.idx));
+    const hasBody = sents.some((x) => x.section === hi);
+    if (inSection.length === 0 && hasBody) return;
+    out.push(`### ${h}`);
+    out.push(...inSection.map((x) => `- ${x.s}`), '');
+  });
+  if (sents.length === 0 && headings.length === 0) {
+    return lang === 'en'
+      ? 'The note has no sentences to build notes from yet.'
+      : 'В заметке пока нет предложений, из которых можно собрать конспект.';
+  }
+  out.push(
+    lang === 'en'
+      ? '> Built only from the text of this note — nothing added.'
+      : '> Собрано только из текста этой заметки — ничего не добавлено от себя.'
+  );
+  return out.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+
+function honestUnknownTopicReply(lang: 'ru' | 'en'): WorkerReply {
+  return {
+    capabilityLimited: true,
+    suggestCloud: true,
+    text:
+      lang === 'en'
+        ? [
+            "The offline model doesn't know this topic, so I won't write study notes from scratch — and I won't pad the answer with filler.",
+            '',
+            '**Offline, I work with your own material:**',
+            '- a summary of the current note',
+            '- a structure built from your draft',
+            '- terms and definitions from the note',
+            '- links across your notes',
+            '',
+            'Paste a lecture or a draft into the note — or turn on the **cloud generator** in AI settings to write notes on any topic.',
+          ].join('\n')
+        : [
+            'Эту тему офлайн-модель не знает, поэтому конспект с нуля не напишу — и лить воду не буду.',
+            '',
+            '**Офлайн я работаю с твоими материалами:**',
+            '- выжимка текущей заметки',
+            '- структура из твоего черновика',
+            '- термины и определения из заметки',
+            '- поиск связей по базе заметок',
+            '',
+            'Вставь в заметку лекцию или черновик — или включи **облачный генератор** в настройках ИИ, он напишет конспект по любой теме.',
+          ].join('\n'),
+  };
+}
+
 function buildResponse(
   m: LoadedModel,
   prompt: string,
   uiLocale: 'ru' | 'en',
   noteTitle: string,
   noteLines: string[],
-  ragHits: { title: string; snippets: string[] }[]
-): { text: string; capabilityLimited: boolean } {
+  ragHits: { title: string; snippets: string[] }[],
+  noteBlocks: NoteBlockLite[]
+): WorkerReply {
   const lang = detectPromptLang(prompt, uiLocale);
   const sparse = tokenizeSparse(prompt, m.manifest.featureDim);
   const pred = runIntentAndDomain(m, sparse);
@@ -375,6 +507,7 @@ function buildResponse(
     if (lang === 'en') {
       return {
         capabilityLimited: true,
+        suggestCloud: true,
         text: [
           '### Atelier Model Power Limit',
           '',
@@ -391,6 +524,7 @@ function buildResponse(
     }
     return {
       capabilityLimited: true,
+      suggestCloud: true,
       text: [
         '### Ограничение мощности модели Ательер',
         '',
@@ -410,12 +544,12 @@ function buildResponse(
     if (lang === 'en') {
       return {
         capabilityLimited: false,
-        text: `Hi! I am **Atelier** (${m.manifest.modelName}). Give me a topic, paste lecture text, or share a rough idea — I will turn it into clean notes or a summary.`,
+        text: `Hi! I am **Atelier** (${m.manifest.modelName}). I work offline with your notes: paste a lecture or a draft and I will summarize it, structure it, or pull out terms.`,
       };
     }
     return {
       capabilityLimited: false,
-      text: `Привет! Я **Ательер** (${m.manifest.modelName}). Напиши любую тему, вставь черновик или опиши идею — соберу структурированный конспект или выжимку.`,
+      text: `Привет! Я **Ательер** (${m.manifest.modelName}). Работаю офлайн с твоими заметками: вставь лекцию или черновик — сделаю выжимку, соберу структуру или выпишу термины.`,
     };
   }
 
@@ -549,7 +683,7 @@ function buildResponse(
   }
 
   // Conspect
-  if (topicStrong) {
+  if (topicStrong && ownProseLength(noteBlocks) < 60) {
     const tTitle = lang === 'en' ? matchedTopic.titleEn || matchedTopic.title : matchedTopic.title;
     const tPts = lang === 'en' ? matchedTopic.pointsEn || matchedTopic.points : matchedTopic.points;
     const tConc = lang === 'en' ? matchedTopic.conclusionEn || matchedTopic.conclusion : matchedTopic.conclusion;
@@ -578,44 +712,12 @@ function buildResponse(
     };
   }
 
-  if (!effectiveSubject) {
-    return {
-      capabilityLimited: false,
-      text:
-        lang === 'en'
-          ? 'Your current note is still empty and has no custom title. Write what topic you want notes on (e.g. *Neural networks* or *Roman Republic*) directly in chat.'
-          : 'Текущая заметка пока пустая и без своей темы. Просто напиши в чат тему, по которой нужен конспект — например: *нейросети*, *термодинамика* или *Древний Рим*.',
-    };
+  // Тема не из manifest.topics: никаких шаблонов «Суть / Механизм / Практика».
+  const hasOwnText = ownProseLength(noteBlocks) >= 60;
+  if (hasOwnText) {
+    return { capabilityLimited: false, text: buildConspectFromNote(m, lang, noteTitle, noteBlocks) };
   }
-
-  const noteSnips = noteLines.filter((l) => l.trim().length > 8).slice(0, 5);
-  return {
-    capabilityLimited: false,
-    text:
-      lang === 'en'
-        ? [
-            `## Study Notes: ${effectiveSubject}`,
-            '',
-            `> Domain: **${DOMAIN_LABELS_EN[pred.domain] ?? 'General'}**`,
-            '',
-            '### Core Structure',
-            `- **Definition & Scope:** what «${effectiveSubject}» is and where it applies.`,
-            '- **Key Principles:** core building blocks and cause-effect links.',
-            '- **Practice:** real-world examples and common pitfalls.',
-            ...(noteSnips.length > 0 ? ['', '### Highlights from Your Draft', ...noteSnips.map((s) => `- ${s.slice(0, 180)}`)] : []),
-          ].join('\n')
-        : [
-            `## Конспект: ${effectiveSubject}`,
-            '',
-            `> Область знаний: **${DOMAIN_LABELS_RU[pred.domain] ?? 'Общая'}**`,
-            '',
-            '### Ключевая структура',
-            `- **Суть и границы:** что означает «${effectiveSubject}» и где применяется.`,
-            '- **Механизм и принципы:** из каких элементов состоит и как они связаны.',
-            '- **Практика:** реальные примеры и на что обратить внимание.',
-            ...(noteSnips.length > 0 ? ['', '### Из твоего черновика', ...noteSnips.map((s) => `- ${s.slice(0, 180)}`)] : []),
-          ].join('\n'),
-  };
+  return honestUnknownTopicReply(lang);
 }
 
 self.onmessage = (e: MessageEvent) => {
@@ -650,13 +752,15 @@ self.onmessage = (e: MessageEvent) => {
       msg.locale === 'en' ? 'en' : 'ru',
       msg.noteTitle,
       msg.noteLines,
-      msg.ragHits
+      msg.ragHits,
+      Array.isArray(msg.noteBlocks) ? msg.noteBlocks : []
     );
     self.postMessage({
       type: 'result',
       requestId: msg.requestId,
       text: res.text,
       capabilityLimited: res.capabilityLimited,
+      suggestCloud: Boolean(res.suggestCloud),
     });
   }
 };

@@ -81,6 +81,8 @@ export interface AIMessage {
   content: string;
   sources?: { id: string; title: string; icon: string }[];
   capabilityLimited?: boolean;
+  suggestCloudSettings?: boolean;
+  fallbackPrompt?: string;
   createdAt: number;
 }
 

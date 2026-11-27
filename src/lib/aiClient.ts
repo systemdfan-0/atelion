@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { Locale, ModelDownloadState, NotePage } from '../types';
 import { ATELIER_FALLBACK_URL, ATELIER_MODEL_URL } from './seedNotes';
 import { searchKnowledgeBase } from './rag';
+import { extractDefinitionsFromBlocks } from './terms';
 import {
   createId,
   deleteModelBuffer,
@@ -371,16 +372,58 @@ export async function removeInstalledModel(): Promise<void> {
   });
 }
 
+const TERMS_PROMPT_RE = /термин|определени|глоссари|terms\b|definitions?|glossary/i;
+
+export function isTermsPrompt(prompt: string): boolean {
+  return TERMS_PROMPT_RE.test(prompt);
+}
+
+/** Блоки заметки в виде «тип + текст» для воркера (заголовки нужны для структуры конспекта). */
+export function noteBlocksForModel(note: NotePage): { type: string; text: string }[] {
+  return note.blocks.map((b) => {
+    if (b.rows && b.rows.length > 0) {
+      return { type: 'table', text: b.rows.map((r) => r.join(' | ')).join('\n') };
+    }
+    return { type: b.type, text: [b.content, b.details].filter(Boolean).join('\n') };
+  });
+}
+
+/** Режим «Термины»: строки вида «X — это …», «X: …», «X является …». Работает без модели. */
+export function buildTermsReply(note: NotePage, locale: Locale): { text: string; found: boolean } {
+  const defs = extractDefinitionsFromBlocks(note.blocks);
+  if (defs.length === 0) {
+    return {
+      found: false,
+      text:
+        locale === 'en'
+          ? 'No definitions found in this note. I look for lines like «X — is …», «X: …» or «X is a …».'
+          : 'В заметке не нашлось определений. Я ищу строки вида «X — это …», «X: …» или «X является …».',
+    };
+  }
+  const head = locale === 'en' ? '## Terms & Definitions' : '## Термины и определения';
+  return {
+    found: true,
+    text: [head, '', ...defs.map((d) => `- **${d.term}** — ${d.definition}`)].join('\n'),
+  };
+}
+
 export async function askAtelier(opts: {
   prompt: string;
   locale: Locale;
   currentNote: NotePage;
   allNotes: NotePage[];
+  mode?: 'auto' | 'terms';
 }): Promise<{
   text: string;
   sources: { id: string; title: string; icon: string }[];
   capabilityLimited: boolean;
+  suggestCloud?: boolean;
 }> {
+  if (opts.mode === 'terms' || isTermsPrompt(opts.prompt)) {
+    const res = buildTermsReply(opts.currentNote, opts.locale);
+    return { text: res.text, sources: [], capabilityLimited: !res.found };
+  }
+
   if (state.status !== 'ready') {
     return {
       text:
@@ -402,7 +445,11 @@ export async function askAtelier(opts: {
   const requestId = createId('req');
   const w = getOrCreateWorker();
 
-  const workerResult = await new Promise<{ text: string; capabilityLimited: boolean }>(
+  const workerResult = await new Promise<{
+    text: string;
+    capabilityLimited: boolean;
+    suggestCloud: boolean;
+  }>(
     (resolve, reject) => {
       const timer = setTimeout(() => {
         w.removeEventListener('message', onMsg);
@@ -416,6 +463,7 @@ export async function askAtelier(opts: {
           resolve({
             text: String(e.data.text || ''),
             capabilityLimited: Boolean(e.data.capabilityLimited),
+            suggestCloud: Boolean(e.data.suggestCloud),
           });
         }
       };
@@ -427,6 +475,7 @@ export async function askAtelier(opts: {
         prompt: opts.prompt,
         noteTitle: opts.currentNote.title,
         noteLines,
+        noteBlocks: noteBlocksForModel(opts.currentNote),
         ragHits: hits.map((h) => ({ title: h.note.title, snippets: h.snippets })),
       });
     }
@@ -435,6 +484,7 @@ export async function askAtelier(opts: {
   return {
     text: workerResult.text,
     capabilityLimited: workerResult.capabilityLimited,
+    suggestCloud: workerResult.suggestCloud,
     sources: hits.map((h) => ({ id: h.note.id, title: h.note.title, icon: h.note.icon })),
   };
 }
