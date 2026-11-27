@@ -80,7 +80,7 @@ export const SelfCheckModal: React.FC<SelfCheckModalProps> = ({ open, onClose, l
   const doneCount = cards.length - new Set(queue).size;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" data-back-escape onClick={onClose}>
       <div
         className="modal-card"
         role="dialog"

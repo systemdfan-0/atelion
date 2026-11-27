@@ -8,6 +8,8 @@ import {
   Palette,
   Sparkles,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
 import type { NotePage, SparkItem, ThemeId, UserProfile, ViewMode } from './types';
 import { ART_THEMES } from './themes/artThemes';
 import { createStarterNotes, DEFAULT_PROFILE } from './lib/seedNotes';
@@ -199,6 +201,69 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Экранная клавиатура: окно (adjustResize) заметно сжимается по высоте, а фокус — в поле ввода.
+  useEffect(() => {
+    let baseHeight = window.innerHeight;
+    let baseWidth = window.innerWidth;
+    const isEditable = (el: Element | null) =>
+      !!el && el instanceof HTMLElement && el.matches('input, textarea, [contenteditable="true"], [contenteditable=""]');
+    const update = () => {
+      const h = window.visualViewport?.height ?? window.innerHeight;
+      if (window.innerWidth !== baseWidth) {
+        // Поворот экрана: начинаем отсчёт заново.
+        baseWidth = window.innerWidth;
+        baseHeight = window.innerHeight;
+      }
+      if (!isEditable(document.activeElement)) baseHeight = Math.max(baseHeight, window.innerHeight);
+      baseHeight = Math.max(baseHeight, h);
+      const open = isEditable(document.activeElement) && baseHeight - h > 150;
+      document.documentElement.classList.toggle('keyboard-open', open);
+    };
+    const onFocusChange = () => window.setTimeout(update, 60);
+    window.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
+    document.addEventListener('focusin', onFocusChange);
+    document.addEventListener('focusout', onFocusChange);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
+      document.removeEventListener('focusin', onFocusChange);
+      document.removeEventListener('focusout', onFocusChange);
+      document.documentElement.classList.remove('keyboard-open');
+    };
+  }, []);
+
+  // Системная «Назад» на Android: сначала закрывает верхнее окно/панель, потом
+  // возвращает из Орбиты к заметкам, и только потом сворачивает приложение.
+  const backStateRef = useRef({ cmdOpen, themeModalOpen, profileOpen, aiOpen, sidebarOpen, viewMode });
+  backStateRef.current = { cmdOpen, themeModalOpen, profileOpen, aiOpen, sidebarOpen, viewMode };
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const handle = CapApp.addListener('backButton', () => {
+      const st = backStateRef.current;
+      // Окна внутри редактора (самопроверка, слэш-меню, [[ссылки]]) закрываются по Escape.
+      if (document.querySelector('[data-back-escape]')) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return;
+      }
+      if (st.cmdOpen) return setCmdOpen(false);
+      if (st.themeModalOpen) return setThemeModalOpen(false);
+      if (st.profileOpen) return setProfileOpen(false);
+      if (st.aiOpen) return setAiOpen(false);
+      if (st.sidebarOpen) return setSidebarOpen(false);
+      if (st.viewMode === 'solar') return setViewMode('editor');
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body && active.matches('input, textarea, [contenteditable="true"]')) {
+        active.blur();
+        return;
+      }
+      void CapApp.minimizeApp();
+    });
+    return () => {
+      void handle.then((h) => h.remove());
+    };
   }, []);
 
   const activeNote = notes.find((n) => n.id === activeNoteId) ?? notes[0];

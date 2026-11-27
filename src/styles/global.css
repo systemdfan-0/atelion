@@ -1461,6 +1461,14 @@ button {
     padding: 3px 4px;
   }
 
+  /* Пока открыта экранная клавиатура, нижняя панель не нужна и съедает треть экрана. */
+  html.keyboard-open .mobile-bottom-bar {
+    display: none;
+  }
+  html.keyboard-open .stage-scroll {
+    padding-bottom: 24px;
+  }
+
   .mobile-bottom-bar {
     position: fixed;
     left: 12px;

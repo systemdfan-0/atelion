@@ -69,6 +69,7 @@ export const WikiLinkPopup: React.FC<WikiLinkPopupProps> = ({
   return (
     <div
       className="floating-menu"
+      data-back-escape
       style={{ top: Math.max(12, clampedTop), left: clampedLeft }}
       onMouseDown={(e) => e.preventDefault()}
     >
