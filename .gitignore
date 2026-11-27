@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-desktop/
+releases/
+build/*.jks
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/
+android/local.properties
+ml/__pycache__/
+ml/artifacts/
+*.log
+.DS_Store

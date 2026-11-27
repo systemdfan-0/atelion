@@ -1,0 +1,39 @@
+{
+  "appId": "app.atelion.studio",
+  "productName": "Atelion",
+  "directories": {
+    "output": "dist-desktop",
+    "buildResources": "build"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "build/icon.png",
+    "!dist-desktop",
+    "!android",
+    "!releases"
+  ],
+  "linux": {
+    "target": [
+      {
+        "target": "tar.gz",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "build/icons",
+    "category": "Office",
+    "executableName": "atelion"
+  },
+  "win": {
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "build/icon.ico"
+  },
+  "portable": {
+    "artifactName": "Atelion-${version}-Windows-x64.exe"
+  }
+}

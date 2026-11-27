@@ -1,0 +1,18 @@
+{
+  "name": "Ателион — Мастерская знаний и ИИ",
+  "short_name": "Ателион",
+  "description": "Художественное пространство для заметок, графа знаний и локального ИИ",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5EFE6",
+  "theme_color": "#C65D3B",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
