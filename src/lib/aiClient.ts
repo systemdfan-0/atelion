@@ -403,7 +403,13 @@ export function buildTermsReply(note: NotePage, locale: Locale): { text: string;
   const head = locale === 'en' ? '## Terms & Definitions' : '## Термины и определения';
   return {
     found: true,
-    text: [head, '', ...defs.map((d) => `- **${d.term}** — ${d.definition}`)].join('\n'),
+    text: [
+      head,
+      '',
+      ...defs.map((d) =>
+        d.connector ? `- **${d.term}** ${d.connector} ${d.definition}` : `- **${d.term}** — ${d.definition}`
+      ),
+    ].join('\n'),
   };
 }
 

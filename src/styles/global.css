@@ -909,6 +909,9 @@ button {
 }
 
 /* Table block */
+.block-table-print {
+  display: none;
+}
 .block-table {
   position: relative;
   max-width: 100%;
@@ -983,6 +986,9 @@ button {
   padding: 0 8px;
   font-size: 11.5px;
 }
+.block-table-static {
+  margin: 4px 0;
+}
 .block-table-static td,
 .block-table-static th {
   padding: 7px 10px;
@@ -1008,6 +1014,30 @@ button {
 }
 
 @media print {
+  /* Печать всегда светлая, в любой теме: тёмная карточка на белом листе
+     тратит краску и плохо читается. !important перебивает переменные темы,
+     которые App выставляет inline на <html>. */
+  :root {
+    --bg-canvas: #ffffff !important;
+    --surface-primary: #ffffff !important;
+    --surface-elevated: #ffffff !important;
+    --surface-hover: #f3f3f1 !important;
+    --ink-primary: #1c1b19 !important;
+    --ink-secondary: #45423d !important;
+    --ink-muted: #6b675f !important;
+    --border-soft: #d9d6cf !important;
+    --accent-soft: #f0efeb !important;
+    --shadow-ambient: none !important;
+  }
+  body {
+    color: #1c1b19 !important;
+  }
+  .reader-toolbar,
+  .note-cover,
+  .block-gutter,
+  .ai-drawer,
+  .floating-menu,
+  .modal-backdrop,
   .sidebar,
   .topbar,
   .mobile-bottom-bar,
@@ -1030,6 +1060,29 @@ button {
   }
   .block-table-tools {
     display: none !important;
+  }
+  .block-table:not(.block-table-static) > .block-table-scroll {
+    display: none !important;
+  }
+  .block-table-print {
+    display: block !important;
+  }
+  .block-table-print table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .block-table-print th,
+  .block-table-print td {
+    border: 1px solid var(--border-soft);
+    padding: 6px 9px;
+    text-align: left;
+    vertical-align: top;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .block-table-print th {
+    background: var(--accent-soft);
   }
   .block-table-scroll {
     overflow: visible !important;

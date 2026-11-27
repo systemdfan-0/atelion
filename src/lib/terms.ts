@@ -3,6 +3,17 @@ import type { Block } from '../types';
 export interface TermDefinition {
   term: string;
   definition: string;
+  /**
+   * Глагольная связка из исходной фразы («является», «представляет собой», «is a» …).
+   * Определение после неё стоит в другом падеже («является универсальным носителем»),
+   * поэтому показывать его надо целиком: «X является …».
+   */
+  connector?: string;
+}
+
+/** Определение одной фразой: «X — Y» или «X является Y». */
+export function formatDefinitionSentence(d: TermDefinition): string {
+  return d.connector ? `${d.term} ${d.connector} ${d.definition}` : `${d.term} — ${d.definition}`;
 }
 
 function cleanMarkup(raw: string): string {
@@ -36,25 +47,25 @@ export function extractDefinitionsFromLine(rawLine: string): TermDefinition | nu
 
   // 2. "X является Y" / "X представляет собой Y" / "X означает Y"
   const verbRu = stripped.match(
-    /^(.{2,60}?)\s+(?:является|представляет\s+собой|означает|называется)\s+(.{4,})$/i
+    /^(.{2,60}?)\s+(является|представляет\s+собой|означает|называется)\s+(.{4,})$/i
   );
   if (verbRu) {
     const term = cleanMarkup(verbRu[1]);
-    const definition = verbRu[2].trim();
+    const definition = verbRu[3].trim();
     if (term && definition && term.split(/\s+/).length <= 6) {
-      return { term, definition };
+      return { term, definition, connector: verbRu[2].replace(/\s+/g, ' ').toLowerCase() };
     }
   }
 
   // 3. English: "X is a/an Y" / "X refers to Y" / "X means Y"
   const verbEn = stripped.match(
-    /^(.{2,60}?)\s+(?:is\s+an?|refers\s+to|means|denotes)\s+(.{4,})$/i
+    /^(.{2,60}?)\s+(is\s+an?|refers\s+to|means|denotes)\s+(.{4,})$/i
   );
   if (verbEn) {
     const term = cleanMarkup(verbEn[1]);
-    const definition = verbEn[2].trim();
+    const definition = verbEn[3].trim();
     if (term && definition && term.split(/\s+/).length <= 6) {
-      return { term, definition };
+      return { term, definition, connector: verbEn[2].replace(/\s+/g, ' ').toLowerCase() };
     }
   }
 

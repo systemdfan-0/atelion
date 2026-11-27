@@ -49,6 +49,7 @@ export const ReadOnlyNoteView: React.FC<ReadOnlyNoteViewProps> = ({
 
       <div style={{ position: 'relative', zIndex: 10, padding: '18px 14px 64px' }}>
         <div
+          className="reader-toolbar"
           style={{
             maxWidth: 820,
             margin: '0 auto 14px',

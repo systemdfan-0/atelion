@@ -35,6 +35,7 @@ import { Capacitor } from '@capacitor/core';
 import {
   CLOUD_PROVIDERS,
   CLOUD_PROVIDER_ORDER,
+  checkOllamaUrl,
   OLLAMA_DEFAULT_URL,
   subscribeCloudSettings,
   updateCloudSettings,
@@ -570,6 +571,34 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         style={{ width: '100%', height: 34, padding: '0 10px', borderRadius: 10, border: '1px solid var(--border-soft)', background: 'var(--surface-elevated)', fontSize: 13, fontFamily: 'var(--font-mono)' }}
                       />
                       <p style={{ fontSize: 11.5, color: 'var(--ink-muted)', margin: '5px 0 0' }}>{s.aiOllamaHint}</p>
+                      {(() => {
+                        const st = checkOllamaUrl(cloud.ollamaUrl);
+                        if (st === 'ok') return null;
+                        const text =
+                          st === 'mixedContent'
+                            ? s.ollamaWarnMixed
+                            : st === 'invalid'
+                            ? s.ollamaWarnInvalid
+                            : s.ollamaWarnPhoneLocalhost;
+                        const strong = st !== 'phoneLocalhost';
+                        return (
+                          <p
+                            role={strong ? 'alert' : undefined}
+                            style={{
+                              fontSize: 12,
+                              margin: '7px 0 0',
+                              padding: '7px 10px',
+                              borderRadius: 10,
+                              fontWeight: strong ? 600 : 500,
+                              color: strong ? '#c43e33' : 'var(--ink-secondary)',
+                              background: strong ? 'rgba(196, 62, 51, 0.08)' : 'var(--surface-elevated)',
+                              border: `1px solid ${strong ? 'rgba(196, 62, 51, 0.3)' : 'var(--border-soft)'}`,
+                            }}
+                          >
+                            {text}
+                          </p>
+                        );
+                      })()}
                     </div>
                   )}
 

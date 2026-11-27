@@ -12,20 +12,34 @@ import { normalizeTableRows } from '../lib/share';
 
 const CALLOUT_ICONS = ['✨', '💡', '🔥', '🧭', '📌', '⚠️'];
 
-const PLACEHOLDERS: Record<BlockType, string> = {
-  paragraph: 'Пиши текст или нажми / для команд, [[ для связи…',
-  h1: 'Крупный заголовок…',
-  h2: 'Подзаголовок раздела…',
-  h3: 'Заголовок 3…',
-  todo: 'Пункт задачи…',
-  bullet: 'Элемент списка…',
-  toggle: 'Заголовок спойлера…',
-  callout: 'Важная мысль или заметка…',
-  quote: 'Цитата или тезис…',
-  code: 'Код…',
-  divider: '',
-  table: '',
-};
+type Strings = ReturnType<typeof useStrings>;
+
+function getPlaceholder(type: BlockType, s: Strings): string {
+  switch (type) {
+    case 'paragraph':
+      return s.ph_paragraph;
+    case 'h1':
+      return s.ph_h1;
+    case 'h2':
+      return s.ph_h2;
+    case 'h3':
+      return s.ph_h3;
+    case 'todo':
+      return s.ph_todo;
+    case 'bullet':
+      return s.ph_bullet;
+    case 'toggle':
+      return s.ph_toggle;
+    case 'callout':
+      return s.ph_callout;
+    case 'quote':
+      return s.ph_quote;
+    case 'code':
+      return s.ph_code;
+    default:
+      return '';
+  }
+}
 
 interface BlockItemProps {
   block: Block;
@@ -175,6 +189,19 @@ const TableBlock: React.FC<TableBlockProps> = ({ block, locale, onChange, onFocu
           </tbody>
         </table>
       </div>
+      {/* Статическая копия для печати: textarea не растут при перекладке страницы под формат листа. */}
+      <div className="block-table-print" aria-hidden="true">
+        <table>
+          <thead>
+            <tr>{rows[0].map((c, ci) => <th key={ci}>{c}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.slice(1).map((r, ri) => (
+              <tr key={ri}>{r.map((c, ci) => <td key={ci}>{c}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {focused && (
         <div className="block-table-tools" onMouseDown={keepFocus}>
           <button type="button" className="icon-btn ghost" onClick={() => addRow(active.r, active.c)}>
@@ -272,6 +299,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
     onAddBelow,
     locale = 'ru',
   }) => {
+    const str = useStrings(locale);
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const detailsRef = useRef<HTMLTextAreaElement | null>(null);
     const [copied, setCopied] = useState(false);
@@ -381,7 +409,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
             rows={1}
             className={block.type === 'code' ? 'code-textarea' : 'block-textarea'}
             value={block.content}
-            placeholder={PLACEHOLDERS[block.type]}
+            placeholder={getPlaceholder(block.type, str)}
             onFocus={() => onFocus(block.id)}
             onBlur={onBlur}
             onChange={(e) => handleContentChange(e.target.value, e.target)}
@@ -394,7 +422,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
           role="textbox"
           tabIndex={0}
           className={`block-display ${block.content ? '' : 'empty'}`}
-          data-placeholder={PLACEHOLDERS[block.type]}
+          data-placeholder={getPlaceholder(block.type, str)}
           onClick={() => onFocus(block.id)}
           onFocus={() => onFocus(block.id)}
         >
@@ -426,7 +454,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
                 type="button"
                 className={`todo-check ${block.checked ? 'checked' : ''}`}
                 onClick={() => onChange(block.id, { checked: !block.checked })}
-                aria-label="Отметить задачу"
+                aria-label={str.blockToggleTodo}
               >
                 {block.checked ? <Check size={13} strokeWidth={3} /> : null}
               </button>
@@ -446,7 +474,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
               <button
                 type="button"
                 className="callout-icon-btn"
-                title="Сменить иконку"
+                title={str.blockChangeIcon}
                 onClick={() => {
                   const curr = CALLOUT_ICONS.indexOf(block.icon ?? '✨');
                   const next = CALLOUT_ICONS[(curr + 1) % CALLOUT_ICONS.length];
@@ -468,7 +496,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
                   type="button"
                   className={`toggle-arrow ${block.open ? 'open' : ''}`}
                   onClick={() => onChange(block.id, { open: !block.open })}
-                  aria-label="Раскрыть спойлер"
+                  aria-label={str.blockExpandToggle}
                 >
                   <ChevronRight size={15} />
                 </button>
@@ -483,7 +511,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
                     rows={1}
                     className="block-textarea"
                     style={{ fontSize: 14, color: 'var(--ink-secondary)' }}
-                    placeholder="Подробности внутри спойлера…"
+                    placeholder={str.ph_toggleDetails}
                     value={block.details ?? ''}
                     onChange={(e) => {
                       autoResizeTextarea(e.target);
@@ -522,7 +550,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
                   }}
                 >
                   {copied ? <Check size={13} /> : <Copy size={13} />}
-                  <span>{copied ? 'Скопировано' : 'Копировать'}</span>
+                  <span>{copied ? str.codeCopied : str.codeCopy}</span>
                 </button>
               </div>
               {renderEditableText()}
@@ -539,7 +567,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
           <button
             type="button"
             className="gutter-btn"
-            title="Добавить блок или команду (/)"
+            title={str.blockAddBelow}
             onClick={(e) => {
               const rect = e.currentTarget.getBoundingClientRect();
               onAddBelow(block.id, rect);
@@ -550,7 +578,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
           <button
             type="button"
             className="gutter-btn"
-            title="Удалить блок"
+            title={str.blockDelete}
             onClick={() => onDelete(block.id)}
           >
             <Trash2 size={13} />

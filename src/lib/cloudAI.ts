@@ -5,6 +5,7 @@
  * не в IndexedDB-базе заметок. Поэтому они не попадают ни в резервную копию
  * (.atelion.json), ни в ссылки «Поделиться».
  */
+import { Capacitor } from '@capacitor/core';
 import type { Locale, NotePage } from '../types';
 import { tableToMarkdownLines } from './share';
 
@@ -122,6 +123,35 @@ export function getActiveModel(s: CloudSettings, provider = s.provider): string 
 export function isCloudConfigured(s: CloudSettings, provider = s.provider): boolean {
   if (!CLOUD_PROVIDERS[provider].needsKey) return true;
   return Boolean((s.keys[provider] || '').trim());
+}
+
+/* ------------------------- Ollama address check --------------------------- */
+
+export type OllamaUrlStatus = 'ok' | 'invalid' | 'mixedContent' | 'phoneLocalhost';
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/**
+ * Заранее проверяет адрес Ollama, чтобы не получать невнятную ошибку запроса.
+ * - mixedContent: приложение открыто по защищённому протоколу (https на Android,
+ *   atelion:// в Electron), а адрес http:// и не loopback — WebView заблокирует запрос.
+ * - phoneLocalhost: на телефоне localhost — это сам телефон (сработает, только если
+ *   Ollama запущена прямо на нём, например в Termux).
+ */
+export function checkOllamaUrl(raw: string): OllamaUrlStatus {
+  let url: URL;
+  try {
+    url = new URL((raw || OLLAMA_DEFAULT_URL).trim());
+  } catch {
+    return 'invalid';
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'invalid';
+  const loopback = LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+  const pageProtocol = typeof location !== 'undefined' ? location.protocol : 'http:';
+  const pageIsSecure = pageProtocol !== 'http:' && pageProtocol !== 'file:';
+  if (url.protocol === 'http:' && !loopback && pageIsSecure) return 'mixedContent';
+  if (loopback && Capacitor.isNativePlatform()) return 'phoneLocalhost';
+  return 'ok';
 }
 
 /* ----------------------------- Prompt building ---------------------------- */

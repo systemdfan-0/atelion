@@ -1,6 +1,6 @@
 import type { Block, Locale } from '../types';
 import { normalizeTableRows } from './share';
-import { extractDefinitionsFromBlocks } from './terms';
+import { extractDefinitionsFromBlocks, formatDefinitionSentence } from './terms';
 
 export type SelfCheckSource = 'toggle' | 'definition' | 'table';
 
@@ -57,7 +57,9 @@ export function buildSelfCheckCards(blocks: Block[], locale: Locale): SelfCheckC
   // Определения ищем вне спойлеров и таблиц, чтобы не дублировать карточки.
   const proseBlocks = blocks.filter((b) => b.type !== 'toggle' && b.type !== 'table');
   for (const d of extractDefinitionsFromBlocks(proseBlocks)) {
-    push({ question: definitionQuestion(d.term, locale), answer: upperFirst(d.definition), source: 'definition' });
+    // «X является …» показываем фразой целиком: после связки другой падеж.
+    const answer = d.connector ? formatDefinitionSentence(d) : upperFirst(d.definition);
+    push({ question: definitionQuestion(d.term, locale), answer, source: 'definition' });
   }
 
   for (const b of blocks) {

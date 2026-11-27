@@ -29,6 +29,7 @@ import {
 } from '../lib/aiClient';
 import {
   CLOUD_PROVIDERS,
+  checkOllamaUrl,
   describeCloudError,
   getActiveModel,
   isCloudConfigured,
@@ -282,6 +283,27 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           },
         ]);
         return;
+      }
+      if (settings.provider === 'ollama') {
+        const st = checkOllamaUrl(settings.ollamaUrl);
+        if (st === 'mixedContent' || st === 'invalid') {
+          // Не отправляем заведомо заблокированный запрос — сразу объясняем почему.
+          setInput(clean);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: createId('msg'),
+              role: 'assistant',
+              content: st === 'mixedContent' ? s.ollamaWarnMixed : s.ollamaWarnInvalid,
+              capabilityLimited: true,
+              suggestCloudSettings: true,
+              cloudError: true,
+              fallbackPrompt: clean,
+              createdAt: Date.now(),
+            },
+          ]);
+          return;
+        }
       }
       if (!settings.consented.includes(settings.provider)) {
         setInput(clean);

@@ -17,133 +17,132 @@ import {
 import type { BlockType, Locale } from '../types';
 import { useStrings } from '../lib/i18n';
 
+const useStringsFor = useStrings;
+
+export type SlashOptionId =
+  | 'ai_outline'
+  | 'ai_summary'
+  | 'paragraph'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'todo'
+  | 'bullet'
+  | 'toggle'
+  | 'callout'
+  | 'quote'
+  | 'code'
+  | 'divider'
+  | 'table';
+
 export interface SlashOption {
-  id: string;
+  id: SlashOptionId;
   label: string;
   hint: string;
   keywords: string;
   blockType?: BlockType;
   aiAction?: 'outline' | 'summary';
   icon: React.ReactNode;
-  /** Локализованные подписи (для новых пунктов меню). */
-  i18n?: { label: 'slashTableLabel'; hint: 'slashTableHint' };
 }
 
-export const SLASH_OPTIONS: SlashOption[] = [
+type SlashOptionDef = Omit<SlashOption, 'label' | 'hint'>;
+
+/** Подписи берутся из i18n (slash_<id>_label / slash_<id>_hint); keywords — на обоих языках для поиска. */
+const SLASH_OPTION_DEFS: SlashOptionDef[] = [
   {
     id: 'ai_outline',
-    label: 'Ательер: Сделать конспект',
-    hint: 'Сгенерировать структуру по теме или идее',
-    keywords: 'ии конспект ательер ai outline структура',
+    keywords: 'ии конспект ательер ai outline структура notes atelier',
     aiAction: 'outline',
     icon: <Sparkles size={16} />,
   },
   {
     id: 'ai_summary',
-    label: 'Ательер: Краткая выжимка',
-    hint: 'Выделить главные тезисы этой заметки',
-    keywords: 'ии кратко выжимка ательер summary тезисы',
+    keywords: 'ии кратко выжимка ательер summary тезисы atelier key points',
     aiAction: 'summary',
     icon: <Sparkles size={16} />,
   },
   {
     id: 'paragraph',
-    label: 'Текст',
-    hint: 'Обычный абзац',
     keywords: 'текст абзац paragraph text',
     blockType: 'paragraph',
     icon: <Type size={16} />,
   },
   {
     id: 'h1',
-    label: 'Заголовок 1',
-    hint: 'Крупный раздел (#)',
-    keywords: 'заголовок h1 heading крупный',
+    keywords: 'заголовок h1 heading крупный title',
     blockType: 'h1',
     icon: <Heading1 size={16} />,
   },
   {
     id: 'h2',
-    label: 'Заголовок 2',
-    hint: 'Средний подзаголовок (##)',
-    keywords: 'заголовок h2 heading подзаголовок',
+    keywords: 'заголовок h2 heading подзаголовок subheading',
     blockType: 'h2',
     icon: <Heading2 size={16} />,
   },
   {
     id: 'h3',
-    label: 'Заголовок 3',
-    hint: 'Мелкий заголовок (###)',
     keywords: 'заголовок h3 heading',
     blockType: 'h3',
     icon: <Heading3 size={16} />,
   },
   {
     id: 'todo',
-    label: 'Чеклист',
-    hint: 'Задача с галочкой ([])',
-    keywords: 'задача чеклист галочка todo list',
+    keywords: 'задача чеклист галочка todo list checklist task checkbox',
     blockType: 'todo',
     icon: <CheckSquare size={16} />,
   },
   {
     id: 'bullet',
-    label: 'Список',
-    hint: 'Маркированный пункт (-)',
     keywords: 'список пункт bullet list',
     blockType: 'bullet',
     icon: <List size={16} />,
   },
   {
     id: 'toggle',
-    label: 'Спойлер / Раскрытие',
-    hint: 'Скрытые детали для конспектов',
-    keywords: 'спойлер раскрытие toggle details',
+    keywords: 'спойлер раскрытие toggle details spoiler',
     blockType: 'toggle',
     icon: <ChevronRightSquare size={16} />,
   },
   {
     id: 'callout',
-    label: 'Важная врезка',
-    hint: 'Мягкая карточка с акцентом',
-    keywords: 'врезка важно callout заметка',
+    keywords: 'врезка важно callout заметка note highlight',
     blockType: 'callout',
     icon: <MessageSquareHeart size={16} />,
   },
   {
     id: 'quote',
-    label: 'Цитата',
-    hint: 'Мысль с акцентной полосой (>)',
     keywords: 'цитата мысль quote',
     blockType: 'quote',
     icon: <Quote size={16} />,
   },
   {
     id: 'code',
-    label: 'Блок кода',
-    hint: 'Сниппет с копированием (```)',
-    keywords: 'код сниппет code python js',
+    keywords: 'код сниппет code python js snippet',
     blockType: 'code',
     icon: <Code2 size={16} />,
   },
   {
     id: 'divider',
-    label: 'Разделитель',
-    hint: 'Тонкая линия (---)',
-    keywords: 'разделитель линия divider hr',
+    keywords: 'разделитель линия divider hr line',
     blockType: 'divider',
     icon: <Minus size={16} />,
   },
   {
     id: 'table',
-    label: 'Таблица',
-    hint: 'Сетка 3×3, Tab — следующая ячейка',
     keywords: 'таблица table tbl сетка grid',
     blockType: 'table',
     icon: <Table2 size={16} />,
-    i18n: { label: 'slashTableLabel', hint: 'slashTableHint' },
   },
 ];
+
+export function getSlashOptions(locale: Locale): SlashOption[] {
+  const s = useStringsFor(locale);
+  return SLASH_OPTION_DEFS.map((d) => ({
+    ...d,
+    label: s[`slash_${d.id}_label`],
+    hint: s[`slash_${d.id}_hint`],
+  }));
+}
 
 interface SlashMenuProps {
   query: string;
@@ -163,9 +162,7 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
   const strings = useStrings(locale);
   const [idx, setIdx] = useState(0);
   const q = query.trim().toLowerCase();
-  const options = SLASH_OPTIONS.map((o) =>
-    o.i18n ? { ...o, label: strings[o.i18n.label], hint: strings[o.i18n.hint] } : o
-  );
+  const options = getSlashOptions(locale);
   const filtered = q
     ? options.filter(
         (o) =>
@@ -222,11 +219,11 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
           letterSpacing: '0.07em',
         }}
       >
-        Блоки и ИИ-инструменты
+        {strings.slashMenuTitle}
       </div>
       {filtered.length === 0 ? (
         <div style={{ padding: '10px', fontSize: 13, color: 'var(--ink-muted)' }}>
-          Ничего не найдено…
+          {strings.slashNothingFound}
         </div>
       ) : (
         filtered.map((opt, i) => (
