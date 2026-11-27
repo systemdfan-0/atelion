@@ -183,6 +183,20 @@ const RU_TEXT = {
   tableColumn: 'Столбец',
   slashTableLabel: 'Таблица',
   slashTableHint: 'Сетка 3×3, Tab — следующая ячейка',
+  selfCheckMenu: 'Самопроверка',
+  selfCheckTitle: 'Самопроверка',
+  selfCheckProgress: 'Карточка',
+  selfCheckShow: 'Показать ответ',
+  selfCheckKnow: 'Знаю',
+  selfCheckRepeat: 'Повторить',
+  selfCheckResult: 'Знаю {n} из {m}',
+  selfCheckRepeatedCount: 'Отправлено на повтор:',
+  selfCheckPerfect: 'Всё с первого раза — отлично!',
+  selfCheckAgain: 'Пройти ещё раз',
+  selfCheckClose: 'Закрыть',
+  selfCheckSource_toggle: 'спойлер',
+  selfCheckSource_definition: 'определение',
+  selfCheckSource_table: 'таблица',
 };
 
 const EN_TEXT: typeof RU_TEXT = {
@@ -339,6 +353,20 @@ const EN_TEXT: typeof RU_TEXT = {
   tableColumn: 'Column',
   slashTableLabel: 'Table',
   slashTableHint: '3×3 grid, Tab moves to the next cell',
+  selfCheckMenu: 'Self-check',
+  selfCheckTitle: 'Self-check',
+  selfCheckProgress: 'Card',
+  selfCheckShow: 'Show answer',
+  selfCheckKnow: 'I know it',
+  selfCheckRepeat: 'Repeat',
+  selfCheckResult: 'Knew {n} of {m}',
+  selfCheckRepeatedCount: 'Sent back for review:',
+  selfCheckPerfect: 'All on the first try — great!',
+  selfCheckAgain: 'Run again',
+  selfCheckClose: 'Close',
+  selfCheckSource_toggle: 'spoiler',
+  selfCheckSource_definition: 'definition',
+  selfCheckSource_table: 'table',
 };
 
 export function useStrings(locale: Locale) {

@@ -13,6 +13,7 @@ import {
   Link2,
   List,
   MessageSquareHeart,
+  GraduationCap,
   MoreHorizontal,
   Palette,
   Pin,
@@ -38,6 +39,8 @@ import { ArtCanvas } from './ArtCanvas';
 import { BlockItem } from './BlockItem';
 import { SlashMenu, type SlashOption } from './SlashMenu';
 import { WikiLinkPopup } from './WikiLinkPopup';
+import { SelfCheckModal } from './SelfCheckModal';
+import { buildSelfCheckCards } from '../lib/selfCheck';
 import { renderAIMarkdown } from './AIDrawer';
 
 const EMOJI_CHOICES = ['🎨', '⚛️', '🪶', '🚀', '📜', '🌿', '🌌', '🧠', '🔥', '📚', '🎵', '💎'];
@@ -75,6 +78,11 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
   const [focusedBlockId, setFocusedBlockId] = useState<string | null>(null);
   const [tagInput, setTagInput] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [selfCheckOpen, setSelfCheckOpen] = useState(false);
+  const selfCheckCards = useMemo(
+    () => buildSelfCheckCards(note.blocks, locale),
+    [note.blocks, locale]
+  );
   const [slashState, setSlashState] = useState<{
     blockId: string;
     rect: DOMRect;
@@ -452,6 +460,21 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
                 >
                   <FolderInput size={14} /> <span>{s.moveToFolder}</span>
                 </button>
+                {selfCheckCards.length > 0 && (
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setSelfCheckOpen(true);
+                    }}
+                  >
+                    <GraduationCap size={14} />{' '}
+                    <span>
+                      {s.selfCheckMenu} · {selfCheckCards.length}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="menu-item"
@@ -738,6 +761,14 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
           </button>
         </div>
       )}
+
+      <SelfCheckModal
+        open={selfCheckOpen}
+        onClose={() => setSelfCheckOpen(false)}
+        locale={locale}
+        noteTitle={getNoteDisplayTitle(note, locale)}
+        cards={selfCheckCards}
+      />
 
       {slashState && (
         <SlashMenu
