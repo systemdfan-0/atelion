@@ -175,7 +175,7 @@ function parseATLM(buffer: ArrayBuffer): LoadedModel {
     Ws2: getF32('Ws2'),
     bs2: getF32('bs2'),
     W_proj: getQ8('W_proj'),
-    topicEmbs: getQ8('topicEmbs'),
+    topicEmbs: getQ8('topic_embs'),
   };
 }
 
