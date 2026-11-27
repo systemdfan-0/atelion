@@ -213,11 +213,13 @@ export const SolarSystemView: React.FC<SolarSystemViewProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const outer = planets.length > 0 ? planets[planets.length - 1].orbitRadius + 60 : 200;
+    // Край системы — дальняя точка самой внешней планеты вместе со спутниками и подписью.
+    const outer =
+      planets.length > 0 ? Math.max(...planets.map((p) => p.orbitRadius + p.extent)) + 22 : 200;
     const fitZoom = () => {
       const rect = canvas.getBoundingClientRect();
-      const half = Math.max(120, Math.min(rect.width, rect.height) / 2 - 24);
-      return Math.max(0.35, Math.min(1.1, half / outer));
+      const half = Math.max(110, Math.min(rect.width, rect.height) / 2 - 16);
+      return Math.max(0.3, Math.min(1.1, half / outer));
     };
 
     let camX = 0;

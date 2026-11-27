@@ -179,7 +179,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         style={{ padding: 0, overflow: 'hidden', width: 'min(620px, 100%)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ position: 'relative', height: 124, borderBottom: '1px solid var(--border-soft)' }}>
+        {/* Шапка с запасом снизу: аватарка целиком внутри неё и не перекрывает прокручиваемое содержимое. */}
+        <div style={{ position: 'relative', height: 156, flexShrink: 0 }}>
+          <div style={{ height: 124, overflow: 'hidden', borderBottom: '1px solid var(--border-soft)' }}>
           {profile.bannerStyle === 'custom' && profile.bannerImage ? (
             <img
               src={profile.bannerImage}
@@ -194,6 +196,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               variant="cover"
             />
           )}
+          </div>
 
           <button
             type="button"
@@ -209,7 +212,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             style={{
               position: 'absolute',
               left: 22,
-              bottom: -24,
+              bottom: 6,
               width: 62,
               height: 62,
               borderRadius: 19,
@@ -230,7 +233,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </div>
         </div>
 
-        <div style={{ padding: '32px 22px 22px', overflowY: 'auto', maxHeight: 'calc(88dvh - 130px)' }}>
+        <div style={{ padding: '10px 22px 22px', overflowY: 'auto', maxHeight: 'calc(88dvh - 160px)' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <User size={18} style={{ color: 'var(--accent)' }} />

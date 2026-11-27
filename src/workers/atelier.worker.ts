@@ -458,6 +458,87 @@ function buildConspectFromNote(
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
+/**
+ * Тема, которую пользователь явно назвал в запросе («конспект про шину PCIe»).
+ * Пусто, если запрос без темы или про саму заметку («конспект этой заметки»).
+ */
+function explicitTopicFromPrompt(prompt: string): string {
+  const raw = prompt.trim();
+  const cleaned = cleanTopicFromPrompt(raw);
+  if (!cleaned || cleaned.length >= raw.replace(/[«»"?.!]+$/g, '').trim().length) return '';
+  if (
+    /^(?:по\s+)?(?:эт|текущ|мо|данн|сво)\S*\s+(?:заметк|запис|текст|лекци|черновик|конспект|страниц)/i.test(cleaned) ||
+    /^(?:this|the|my|current)\s+(?:note|text|draft|lecture|page)/i.test(cleaned) ||
+    /^(?:заметк|текст|note|text)\S*$/i.test(cleaned)
+  ) {
+    return '';
+  }
+  return cleaned;
+}
+
+const TOPIC_STOPWORDS = new Set([
+  'тема', 'теме', 'тему', 'темы', 'про', 'для', 'как', 'что', 'это', 'или', 'the', 'and', 'for', 'about', 'with', 'how', 'what',
+]);
+
+/** Есть ли в заметке хоть что-то о названной теме (по основам слов). */
+function topicMentionedInNote(topic: string, noteTitle: string, blocks: NoteBlockLite[]): boolean {
+  const tokens = topic
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((t) => t.length >= 3 && !TOPIC_STOPWORDS.has(t));
+  if (tokens.length === 0) return true;
+  const words = new Set(
+    [noteTitle, ...blocks.map((b) => b.text)]
+      .join(' ')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 3)
+  );
+  const stems = tokens.map((t) => (t.length <= 4 ? t.slice(0, 3) : t.slice(0, Math.max(4, t.length - 2))));
+  let found = 0;
+  for (const stem of stems) {
+    for (const w of words) {
+      if (w.startsWith(stem)) {
+        found++;
+        break;
+      }
+    }
+  }
+  return found / stems.length >= 0.5;
+}
+
+function topicMismatchReply(lang: 'ru' | 'en', topic: string, noteTitle: string): WorkerReply {
+  const placeholder = isPlaceholderTitle(noteTitle);
+  const whereEn = placeholder ? 'This note has' : `The note «${noteTitle}» has`;
+  const whereRu = placeholder ? 'В этой заметке' : `В заметке «${noteTitle}»`;
+  return {
+    capabilityLimited: true,
+    suggestCloud: true,
+    text:
+      lang === 'en'
+        ? [
+            '## The topic is not in this note',
+            '',
+            `${whereEn} nothing about «${topic}». Offline, I build study notes only from the note's own text and I don't know this topic, so I won't make it up.`,
+            '',
+            '**What you can do:**',
+            '- open a note on this topic, or paste a lecture into one — I will build notes from it;',
+            '- ask for «study notes of this note» to summarise the current text;',
+            '- turn on the **cloud generator** in AI settings to write notes on any topic.',
+          ].join('\n')
+        : [
+            '## Тема не совпадает с заметкой',
+            '',
+            `${whereRu} нет ничего про «${topic}». Офлайн я собираю конспект только из текста заметки, а эту тему не знаю — выдумывать не буду.`,
+            '',
+            '**Что можно сделать:**',
+            '- открой заметку по этой теме или вставь в неё лекцию — соберу конспект из неё;',
+            '- попроси «Сделай конспект этой заметки» — получится выжимка текущего текста;',
+            '- включи **облачный генератор** в настройках ИИ, чтобы писать конспекты по любой теме.',
+          ].join('\n'),
+  };
+}
+
 function honestUnknownTopicReply(lang: 'ru' | 'en'): WorkerReply {
   return {
     capabilityLimited: true,
@@ -683,7 +764,11 @@ function buildResponse(
   }
 
   // Conspect
-  if (topicStrong && ownProseLength(noteBlocks) < 60) {
+  const hasOwnText = ownProseLength(noteBlocks) >= 60;
+  const askedTopic = explicitTopicFromPrompt(prompt);
+  const offNoteTopic =
+    hasOwnText && !!askedTopic && !topicMentionedInNote(askedTopic, noteTitle, noteBlocks);
+  if (topicStrong && (!hasOwnText || offNoteTopic)) {
     const tTitle = lang === 'en' ? matchedTopic.titleEn || matchedTopic.title : matchedTopic.title;
     const tPts = lang === 'en' ? matchedTopic.pointsEn || matchedTopic.points : matchedTopic.points;
     const tConc = lang === 'en' ? matchedTopic.conclusionEn || matchedTopic.conclusion : matchedTopic.conclusion;
@@ -713,7 +798,10 @@ function buildResponse(
   }
 
   // Тема не из manifest.topics: никаких шаблонов «Суть / Механизм / Практика».
-  const hasOwnText = ownProseLength(noteBlocks) >= 60;
+  // Попросили конспект про другое — не выдаём конспект заметки, будто это ответ.
+  if (offNoteTopic) {
+    return topicMismatchReply(lang, askedTopic, noteTitle);
+  }
   if (hasOwnText) {
     return { capabilityLimited: false, text: buildConspectFromNote(m, lang, noteTitle, noteBlocks) };
   }

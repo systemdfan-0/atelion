@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Eye, GraduationCap, RotateCcw, X } from 'lucide-react';
 import type { Locale } from '../types';
 import { useStrings } from '../lib/i18n';
@@ -79,7 +80,8 @@ export const SelfCheckModal: React.FC<SelfCheckModalProps> = ({ open, onClose, l
 
   const doneCount = cards.length - new Set(queue).size;
 
-  return (
+  // Портал в body: иначе окно живёт внутри листа заметки и не перекрывает шапку и нижнюю панель.
+  return createPortal(
     <div className="modal-backdrop" data-back-escape onClick={onClose}>
       <div
         className="modal-card"
@@ -239,6 +241,7 @@ export const SelfCheckModal: React.FC<SelfCheckModalProps> = ({ open, onClose, l
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
