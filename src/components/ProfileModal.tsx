@@ -8,8 +8,10 @@ import {
   Download,
   FileText,
   FolderOpen,
+  Github,
   Globe,
   Image as ImageIcon,
+  Info,
   Plug,
   Sparkles,
   Trash2,
@@ -46,6 +48,9 @@ import { ArtCanvas } from './ArtCanvas';
 // недоступны в системном пикере. На нативной платформе разрешаем любой файл и
 // проверяем содержимое сами.
 const IS_NATIVE = Capacitor.isNativePlatform();
+const AUTHOR_URL = 'https://github.com/systemdfan-0';
+const REPO_URL = 'https://github.com/systemdfan-0/atelion';
+const RELEASES_URL = 'https://github.com/systemdfan-0/atelion/releases';
 const BACKUP_ACCEPT = IS_NATIVE ? undefined : '.json,application/json';
 const MARKDOWN_ACCEPT = IS_NATIVE ? undefined : '.md,.markdown,.txt,text/markdown,text/plain';
 
@@ -768,6 +773,43 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 {dataNotice.text}
               </div>
             )}
+          </div>
+
+          {/* About — always the last block */}
+          <div
+            style={{
+              marginTop: 14,
+              padding: 14,
+              borderRadius: 16,
+              background: 'var(--surface-primary)',
+              border: '1px solid var(--border-soft)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Info size={16} style={{ color: 'var(--accent)' }} />
+              <span style={{ fontWeight: 700, fontSize: 14 }}>{s.aboutTitle}</span>
+            </div>
+            <div style={{ fontSize: 13.5 }}>
+              <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16 }}>
+                {s.aboutAppName} v{__APP_VERSION__}
+              </span>
+              <span style={{ color: 'var(--ink-muted)' }}> · {s.aboutAuthor}: </span>
+              <a href={AUTHOR_URL} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                @Goshakich
+              </a>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <a className="icon-btn ghost" style={{ height: 30, fontSize: 12, textDecoration: 'none' }} href={REPO_URL} target="_blank" rel="noreferrer">
+                <Github size={13} /> <span>{s.aboutRepo}</span>
+              </a>
+              <a className="icon-btn ghost" style={{ height: 30, fontSize: 12, textDecoration: 'none' }} href={RELEASES_URL} target="_blank" rel="noreferrer">
+                <Download size={13} /> <span>{s.aboutReleases}</span>
+              </a>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--ink-muted)' }}>{s.aboutLicense}</div>
           </div>
         </div>
       </div>

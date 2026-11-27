@@ -1,35 +1,92 @@
 # Atelion · Ателион
 
-> **English & Русский** · Local-first, painterly workspace for study notes, semantic links, and a lightweight built-in AI assistant on **Android**, **Windows**, and **Linux**.
+<!-- Скриншоты: положи PNG-файлы в docs/screenshots/ с этими именами. -->
+<!-- Screenshots: drop PNG files into docs/screenshots/ with these names. -->
+<p align="center">
+  <img src="docs/screenshots/editor.png" alt="Редактор заметок / Note editor" width="32%">
+  <img src="docs/screenshots/ai-drawer.png" alt="Панель ИИ / AI drawer" width="32%">
+  <img src="docs/screenshots/orbit.png" alt="Орбита знаний / Knowledge orbit" width="32%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/table.png" alt="Блок «Таблица» / Table block" width="32%">
+  <img src="docs/screenshots/self-check.png" alt="Самопроверка / Self-check" width="32%">
+  <img src="docs/screenshots/mobile.png" alt="Android" width="32%">
+</p>
 
----
+> **Русский & English** · Local-first, painterly workspace for study notes, semantic links and a lightweight AI assistant on **Android**, **Windows** and **Linux**.
 
-## English
-
-### Highlights
-- **Soft Painterly Canvas UI** — 6 hand-crafted artistic themes (*Picasso Atelier*, *Tuscan Dawn*, *Starry Night*, *Mist over Fuji*, *Matisse Garden*, *Nordic Fjord*) + custom profile banners and avatars.
-- **Calm Block Editor** — Headings, checklists, bullets, toggles, callouts, quotes, code blocks, `[[wiki-links]]`, folders, pinning, trash recovery, Markdown export, and Print/PDF.
-- **Sovereign Dual-Layer Notes** — Keep your own writing clean and separate from AI summaries (**Atelier Margin Layer**), plus **Quick Sparks** to capture fleeting thoughts and turn them into full notes.
-- **Automatic Semantic Connections** — Surfaces related notes by meaning even without manual tags or links.
-- **Solar System Knowledge Orbit** — Organizes your notes into clean planetary clusters and satellites with true multi-touch pinch-to-zoom and optional motion.
-- **Atelier Bilingual AI (`RU` / `EN`)** — A compact (~3.6 MB) custom-trained neural model that outlines topics, condenses drafts, and honestly reports when a request exceeds a lightweight local model's compute. Runs completely offline with low memory footprint.
-- **1-Click Notion-Style Read Links** — Share any note as a compressed link (`#read=`) that opens directly in a clean read-only web view.
-- **Desktop AI Agent Bridge (`Windows` / `Linux`)** — Syncs your notes to a local Markdown vault (`~/AtelionVault`) with a built-in MCP server for **Claude Code**, **Antigravity**, **Codex**, and **OpenCode**.
-
-### Web Reader & Downloads
-- **Web Reader:** https://systemdfan-0.github.io/atelion/
-- **Releases (`Android .apk`, `Windows .exe`, `Linux .tar.gz`):** https://github.com/systemdfan-0/atelion/releases/latest
+**Скачать / Download:** https://github.com/systemdfan-0/atelion/releases/latest · **Web Reader:** https://systemdfan-0.github.io/atelion/
 
 ---
 
 ## Русский
 
+### Что нового в 3.1
+- **Резервная копия базы** — Профиль → «Данные»: сохранить всю базу в `atelion-backup-ГГГГ-ММ-ДД.atelion.json` и восстановить её («Заменить всё» или «Добавить к текущим»). Работает и на Android: файл отдаётся через системное меню «Поделиться».
+- **Импорт Markdown** — сразу несколько `.md`-файлов: заголовки, списки, чек-листы, цитаты, код, разделители и таблицы превращаются в блоки.
+- **Честный офлайн-ИИ** — встроенная модель больше не пишет шаблонную «воду» на незнакомые темы. Она работает с твоими материалами: выжимка, конспект из твоего черновика, режим **«Термины»** и поиск связей по базе.
+- **Облачный генератор (по желанию)** — выключен по умолчанию. Можно подключить **Gemini API**, **OpenRouter**, **Groq** или локальную **Ollama** со своим ключом. Ответ приходит потоком, его можно остановить. Ключ хранится только на устройстве и не попадает ни в резервные копии, ни в ссылки.
+- **Блок «Таблица»** — `/таблица` (`/table`, `/tbl`): ячейки редактируются на месте, Tab переходит к следующей ячейке. На телефоне таблица прокручивается по горизонтали. Экспортируется в Markdown, видна в режиме чтения и в PDF.
+- **Самопроверка** — в меню `⋯` заметки: карточки из спойлеров, определений «X — это …» и таблиц из двух столбцов. «Знаю» / «Повторить», в конце итог «Знаю N из M».
+
 ### Что умеет Ателион
-- **Мягкий художественный интерфейс** — 6 живых тем в стиле мировых картин и пейзажей, плюс настройка профиля и собственного баннера.
-- **Удобный блочный редактор** — `/`-команды и панель форматирования над клавиатурой, чеклисты, спойлеры, врезки, код, `[[связи]]`, папки, закреп, корзина, экспорт в Markdown и PDF.
-- **Два раздельных слоя («Поля Ательера»)** — твои личные мысли остаются нетронутыми, а выжимки и планы ИИ прикрепляются отдельным сворачиваемым слоем сверху. Плюс поток **«Быстрые искры»** для мгновенных заметок на ходу.
-- **Автоматические смысловые связи** — внизу заметки сами появляются похожие по содержанию записи, даже без тегов и ссылок.
-- **Солнечная система знаний («Орбита»)** — наглядная карта папок-планет и заметок-спутников с плавным масштабированием.
-- **Своя модель «Ательер» (`RU / EN`)** — сверхлёгкая локальная нейросеть (~3.6 МБ), обученная специально для конспектов, кратких выжимок и планов докладов без перегрузки смартфона.
-- **Ссылки для чтения в 1 клик (как в Notion)** — сжимает заметку прямо в ссылку, которая открывается для чтения на любом телефоне или ПК.
-- **Плагин для ИИ-агентов на ПК (`Windows` / `Linux`)** — зеркалирует заметки в `~/AtelionVault` (`.md`) и подключается через встроенный MCP-сервер к **Claude Code**, **Antigravity**, **Codex** и **OpenCode**.
+- **Мягкий художественный интерфейс** — 6 тем в стиле известных картин и пейзажей, свой баннер и аватар профиля.
+- **Блочный редактор** — `/`-команды, панель форматирования, чек-листы, спойлеры, врезки, код, таблицы, `[[связи]]`, папки, закреп, корзина, экспорт в Markdown и PDF.
+- **Два слоя («Поля Ательера»)** — твой текст остаётся нетронутым, ответы ИИ лежат отдельным сворачиваемым слоем. Плюс **«Быстрые искры»** для мыслей на ходу.
+- **Смысловые связи** — похожие по содержанию заметки находятся сами, даже без тегов и ссылок.
+- **«Орбита»** — карта папок-планет и заметок-спутников с плавным масштабированием.
+- **Ссылки для чтения** — заметка сжимается прямо в ссылку и открывается в режиме чтения на любом устройстве.
+- **Мост для ИИ-агентов на ПК** — заметки зеркалируются в `~/AtelionVault` (`.md`), встроенный MCP-сервер подключает **Claude Code**, **Antigravity**, **Codex** и **OpenCode**.
+
+### Про ИИ честно
+**Офлайн-модель «Ательер»** (~3.6 МБ, `RU / EN`) работает полностью на устройстве. Она хорошо делает то, что опирается на **твои материалы**:
+- краткую выжимку заметки;
+- конспект из твоего текста: структура из заголовков и главные предложения, без добавлений от себя;
+- список терминов и определений («X — это …», «X: …», «X является …»);
+- поиск связей по базе заметок.
+
+Конспект **с нуля по любой теме** офлайн-модель не пишет: для этого у неё слишком мало знаний. Если тема ей не знакома, а заметка пустая, она прямо скажет об этом. Для генерации с нуля есть **облачный режим**: Профиль → «ИИ», выбери провайдера и вставь свой ключ. Перед первым запросом приложение предупредит, что текст заметки уйдёт выбранному сервису.
+
+> Ollama: запусти её с `OLLAMA_ORIGINS=*`, иначе браузер заблокирует запрос.
+
+### Автор
+**Goshakich** — [@systemdfan-0](https://github.com/systemdfan-0). Исходный код: https://github.com/systemdfan-0/atelion · Релизы: https://github.com/systemdfan-0/atelion/releases
+
+Открытый исходный код, лицензия [MIT](LICENSE).
+
+---
+
+## English
+
+### What's new in 3.1
+- **Full database backup** — Profile → *Data*: save the whole workspace to `atelion-backup-YYYY-MM-DD.atelion.json` and restore it (*Replace everything* or *Add to current*). Works on Android too, via the system share sheet.
+- **Markdown import** — several `.md` files at once; headings, lists, checklists, quotes, code, dividers and tables become editor blocks.
+- **Honest offline AI** — the built-in model no longer pads unknown topics with template filler. It works with your own material: summaries, study notes built from your draft, a new **Terms** mode, and links across your notes.
+- **Optional cloud generator** — off by default. Connect **Gemini API**, **OpenRouter**, **Groq** or a local **Ollama** with your own key. Answers stream in and can be stopped. The key stays on the device and never goes into backups or share links.
+- **Table block** — `/table` (`/tbl`, `/таблица`): edit cells in place, Tab jumps to the next cell. Tables scroll horizontally on phones, export to Markdown, and show up in read links and PDF.
+- **Self-check** — in the note `⋯` menu: flashcards from spoilers, "X — is …" definitions and two-column tables. *I know it* / *Repeat*, then a "Knew N of M" score.
+
+### Highlights
+- **Soft painterly UI** — 6 artistic themes (*Picasso Atelier*, *Tuscan Dawn*, *Starry Night*, *Mist over Fuji*, *Matisse Garden*, *Nordic Fjord*), custom banners and avatars.
+- **Calm block editor** — headings, checklists, bullets, toggles, callouts, quotes, code, tables, `[[wiki-links]]`, folders, pinning, trash, Markdown export, Print/PDF.
+- **Dual-layer notes** — your writing stays clean; AI output lives in a separate collapsible **Atelier Margin Layer**. Plus **Quick Sparks** for fleeting thoughts.
+- **Semantic connections** — related notes surface by meaning, even without tags or links.
+- **Solar System orbit** — folders as planets, notes as satellites, with pinch-to-zoom.
+- **Read links** — share a note as a compressed `#read=` link that opens in a clean read-only view.
+- **Desktop AI agent bridge** — mirrors notes to `~/AtelionVault` as Markdown with a built-in MCP server for **Claude Code**, **Antigravity**, **Codex** and **OpenCode**.
+
+### About the AI, honestly
+The **offline Atelier model** (~3.6 MB, `RU / EN`) runs entirely on your device. It is good at things grounded in **your own material**:
+- short summaries of a note;
+- study notes built from your text (structure from headings plus key sentences, nothing invented);
+- a list of terms and definitions;
+- finding links across your notes.
+
+It does **not** write study notes on arbitrary topics from scratch: it is far too small to know them. If the topic is unknown and the note is empty, it says so. For writing from scratch there is the **cloud mode**: Profile → *AI*, pick a provider and paste your key. Before the first request the app warns you that the note text will be sent to that service.
+
+> Ollama: start it with `OLLAMA_ORIGINS=*`, otherwise the browser blocks the request.
+
+### Author
+**Goshakich**, [@systemdfan-0](https://github.com/systemdfan-0). Source: https://github.com/systemdfan-0/atelion · Releases: https://github.com/systemdfan-0/atelion/releases
+
+Open source under the [MIT License](LICENSE).

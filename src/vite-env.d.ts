@@ -3,6 +3,9 @@
 export {};
 
 declare global {
+  /** Версия приложения из package.json (подставляется Vite). */
+  const __APP_VERSION__: string;
+
   interface Window {
     atelionDesktop?: {
       platform: string;

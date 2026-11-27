@@ -197,6 +197,12 @@ const RU_TEXT = {
   selfCheckSource_toggle: 'спойлер',
   selfCheckSource_definition: 'определение',
   selfCheckSource_table: 'таблица',
+  aboutTitle: 'О приложении',
+  aboutAppName: 'Ателион',
+  aboutAuthor: 'Автор',
+  aboutRepo: 'Исходный код на GitHub',
+  aboutReleases: 'Релизы',
+  aboutLicense: 'Открытый исходный код · лицензия MIT',
 };
 
 const EN_TEXT: typeof RU_TEXT = {
@@ -367,6 +373,12 @@ const EN_TEXT: typeof RU_TEXT = {
   selfCheckSource_toggle: 'spoiler',
   selfCheckSource_definition: 'definition',
   selfCheckSource_table: 'table',
+  aboutTitle: 'About',
+  aboutAppName: 'Atelion',
+  aboutAuthor: 'Author',
+  aboutRepo: 'Source code on GitHub',
+  aboutReleases: 'Releases',
+  aboutLicense: 'Open source · MIT license',
 };
 
 export function useStrings(locale: Locale) {
