@@ -58,10 +58,10 @@ export const ThemeGalleryModal: React.FC<ThemeGalleryModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Palette size={20} style={{ color: 'var(--accent)' }} />
             <div>
-              <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 26 }}>
+              <h3 style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 26, lineHeight: 1.15 }}>
                 {s.themesTitle}
               </h3>
-              <div style={{ fontSize: 12.5, color: 'var(--ink-muted)' }}>{s.themesSub}</div>
+              <div style={{ fontSize: 12.5, lineHeight: 1.35, color: 'var(--ink-muted)', marginTop: 3 }}>{s.themesSub}</div>
             </div>
           </div>
 

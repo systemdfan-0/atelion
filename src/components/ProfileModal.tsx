@@ -519,7 +519,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           onChange={(e) =>
                             updateCloudSettings({ keys: { ...cloud.keys, [prov]: e.target.value.trim() } })
                           }
-                          style={{ flex: 1, minWidth: 0, height: 34, padding: '0 10px', borderRadius: 10, border: '1px solid var(--border-soft)', background: 'var(--surface-elevated)', fontSize: 13, fontFamily: 'var(--font-mono)' }}
+                          style={{ flex: '1 1 200px', minWidth: 0, height: 34, padding: '0 10px', borderRadius: 10, border: '1px solid var(--border-soft)', background: 'var(--surface-elevated)', fontSize: 13, fontFamily: 'var(--font-mono)' }}
                         />
                         <button
                           type="button"

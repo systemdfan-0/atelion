@@ -562,7 +562,10 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
     };
 
     return (
-      <div className={`block-wrap block-type-${block.type}`}>
+      <div
+        className={`block-wrap block-type-${block.type}${isFocused ? ' selected' : ''}`}
+        onClick={block.type === 'divider' ? () => onFocus(block.id) : undefined}
+      >
         <div className="block-gutter">
           <button
             type="button"

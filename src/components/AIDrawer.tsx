@@ -417,9 +417,10 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           borderBottom: '1px solid var(--border-soft)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <div
             style={{
+              flexShrink: 0,
               width: 34,
               height: 34,
               borderRadius: 12,
@@ -431,11 +432,19 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           >
             <Sparkles size={17} />
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 15.5, lineHeight: 1.15 }}>
               {s.atelierTab}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                color: 'var(--ink-muted)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               {cloudMode
                 ? `${CLOUD_PROVIDERS[cloud.provider].label} · ${getActiveModel(cloud)}`
                 : s.atelierSubtitle}

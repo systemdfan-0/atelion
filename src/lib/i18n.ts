@@ -252,6 +252,11 @@ const RU_TEXT = {
   ollamaWarnMixed: 'Адрес начинается с http://, а приложение работает по https — WebView заблокирует такой запрос. Нужен https-адрес (например, обратный прокси или туннель к Ollama) или запуск на ПК.',
   ollamaWarnInvalid: 'Неверный адрес. Пример: http://localhost:11434',
   ollamaWarnPhoneLocalhost: 'На телефоне localhost — это сам телефон. Сработает, только если Ollama запущена прямо на нём (например, в Termux).',
+  orbitInbox: 'Общее',
+  orbitMenu: 'Меню',
+  orbitClearSearch: 'Очистить поиск',
+  orbitZoomIn: 'Приблизить',
+  orbitZoomOut: 'Отдалить',
 };
 
 const EN_TEXT: typeof RU_TEXT = {
@@ -477,6 +482,11 @@ const EN_TEXT: typeof RU_TEXT = {
   ollamaWarnMixed: 'The address starts with http:// while the app runs over https — the WebView will block this request. Use an https address (e.g. a reverse proxy or tunnel to Ollama) or run on desktop.',
   ollamaWarnInvalid: 'Invalid address. Example: http://localhost:11434',
   ollamaWarnPhoneLocalhost: 'On a phone, localhost is the phone itself. This only works if Ollama runs on the phone (e.g. in Termux).',
+  orbitInbox: 'Inbox',
+  orbitMenu: 'Menu',
+  orbitClearSearch: 'Clear search',
+  orbitZoomIn: 'Zoom in',
+  orbitZoomOut: 'Zoom out',
 };
 
 export function useStrings(locale: Locale) {

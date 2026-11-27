@@ -452,7 +452,7 @@ export function App() {
       />
 
       <main className="main-stage">
-        <header className="topbar">
+        <header className="topbar" hidden={viewMode === 'solar'}>
           <div className="topbar-left">
             <button
               type="button"
@@ -487,19 +487,25 @@ export function App() {
               <span className="desktop-only">{linkCopiedToast ? s.copiedBtn : s.linkBtn}</span>
             </button>
 
-            <button
-              type="button"
-              className="icon-btn primary"
-              onClick={() => setAiOpen((o) => !o)}
-              title={s.atelierTab}
-            >
-              <Sparkles size={16} />
-              <span className="desktop-only">{s.atelierTab}</span>
-            </button>
           </div>
         </header>
 
-        <div className="stage-scroll">
+        {viewMode === 'solar' && (
+          <SolarSystemView
+            notes={notes}
+            activeNoteId={activeNote.id}
+            theme={activeTheme}
+            locale={locale}
+            profileName={profile.name}
+            onSelectNote={(id) => {
+              setActiveNoteId(id);
+              setViewMode('editor');
+            }}
+            onOpenSidebar={() => setSidebarOpen(true)}
+          />
+        )}
+
+        <div className="stage-scroll" hidden={viewMode === 'solar'}>
           {viewMode === 'editor' && (
             <BlockEditor
               note={activeNote}
@@ -526,19 +532,6 @@ export function App() {
             />
           )}
 
-          {viewMode === 'solar' && (
-            <SolarSystemView
-              notes={notes}
-              activeNoteId={activeNote.id}
-              theme={activeTheme}
-              locale={locale}
-              profileName={profile.name}
-              onSelectNote={(id) => {
-                setActiveNoteId(id);
-                setViewMode('editor');
-              }}
-            />
-          )}
         </div>
 
         <nav className="mobile-bottom-bar" aria-label="Navigation">
