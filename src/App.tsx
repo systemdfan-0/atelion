@@ -44,6 +44,7 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileFocus, setProfileFocus] = useState<'ai' | null>(null);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [pendingAIPrompt, setPendingAIPrompt] = useState<string | null>(null);
@@ -589,12 +590,19 @@ export function App() {
         }}
         pendingPrompt={pendingAIPrompt}
         onConsumePendingPrompt={() => setPendingAIPrompt(null)}
-        onOpenAiSettings={() => setProfileOpen(true)}
+        onOpenAiSettings={() => {
+          setProfileFocus('ai');
+          setProfileOpen(true);
+        }}
       />
 
       <ProfileModal
         open={profileOpen}
-        onClose={() => setProfileOpen(false)}
+        onClose={() => {
+          setProfileOpen(false);
+          setProfileFocus(null);
+        }}
+        focusSection={profileFocus}
         profile={profile}
         locale={locale}
         onUpdateProfile={(patch) => setProfile((p) => ({ ...p, ...patch }))}

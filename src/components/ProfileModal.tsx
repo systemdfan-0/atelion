@@ -1,7 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Cloud,
   Database,
+  Eye,
+  EyeOff,
   Download,
   FileText,
   FolderOpen,
@@ -27,6 +30,15 @@ import {
   type AtelionBackupFileV1,
 } from '../lib/fileTransfer';
 import { Capacitor } from '@capacitor/core';
+import {
+  CLOUD_PROVIDERS,
+  CLOUD_PROVIDER_ORDER,
+  OLLAMA_DEFAULT_URL,
+  subscribeCloudSettings,
+  updateCloudSettings,
+  type CloudProviderId,
+  type CloudSettings,
+} from '../lib/cloudAI';
 import { ArtCanvas } from './ArtCanvas';
 
 // В Android WebView Capacitor превращает accept в фильтр MIME, а .json/.md из
@@ -53,6 +65,7 @@ interface ProfileModalProps {
   workspace: WorkspaceState;
   onRestoreBackup: (incoming: WorkspaceState, mode: 'replace' | 'merge') => void;
   onImportMarkdownNotes: (importedNotes: NotePage[]) => void;
+  focusSection?: 'ai' | null;
 }
 
 async function resizeImageToDataUrl(file: File, maxW: number, maxH: number): Promise<string> {
@@ -84,8 +97,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   workspace,
   onRestoreBackup,
   onImportMarkdownNotes,
+  focusSection,
 }) => {
   const s = useStrings(locale);
+  const [cloud, setCloud] = useState<CloudSettings | null>(null);
+  const [showKey, setShowKey] = useState(false);
+  const aiSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => subscribeCloudSettings(setCloud), []);
+
+  useEffect(() => {
+    if (open && focusSection === 'ai') {
+      window.setTimeout(() => aiSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    }
+    if (!open) setShowKey(false);
+  }, [open, focusSection]);
   const [vaultDir, setVaultDir] = useState('');
   const [bindStatus, setBindStatus] = useState('');
   const [pendingBackup, setPendingBackup] = useState<AtelionBackupFileV1 | null>(null);
@@ -420,6 +446,149 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               )}
             </div>
           )}
+
+
+          {/* Stage 3: AI — optional cloud generator (off by default) */}
+          {cloud && (() => {
+            const prov: CloudProviderId = cloud.provider;
+            const info = CLOUD_PROVIDERS[prov];
+            const keyVal = cloud.keys[prov] ?? '';
+            return (
+              <div
+                ref={aiSectionRef}
+                style={{
+                  padding: 14,
+                  borderRadius: 16,
+                  background: 'var(--surface-primary)',
+                  border: '1px solid var(--border-soft)',
+                  marginBottom: 14,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                  <Cloud size={16} style={{ color: 'var(--accent)' }} />
+                  <span style={{ fontWeight: 700, fontSize: 14 }}>{s.aiSectionTitle}</span>
+                </div>
+                <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)', margin: '0 0 11px' }}>
+                  {s.aiSectionDesc}
+                </p>
+
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, marginBottom: 11 }}>
+                  <input
+                    type="checkbox"
+                    checked={cloud.mode === 'cloud'}
+                    onChange={(e) => updateCloudSettings({ mode: e.target.checked ? 'cloud' : 'offline' })}
+                  />
+                  {s.aiCloudEnable}
+                </label>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 11 }}>
+                  {CLOUD_PROVIDER_ORDER.map((pid) => (
+                    <button
+                      key={pid}
+                      type="button"
+                      className={`icon-btn${pid === prov ? ' primary' : ''}`}
+                      style={{ height: 32, fontSize: 12.5 }}
+                      onClick={() => {
+                        setShowKey(false);
+                        updateCloudSettings({ provider: pid });
+                      }}
+                    >
+                      {CLOUD_PROVIDERS[pid].label}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                  {info.needsKey && (
+                    <div>
+                      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{s.aiKeyLabel}</div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <input
+                          type={showKey ? 'text' : 'password'}
+                         
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={keyVal}
+                          placeholder={s.aiKeyPlaceholder}
+                          onChange={(e) =>
+                            updateCloudSettings({ keys: { ...cloud.keys, [prov]: e.target.value.trim() } })
+                          }
+                          style={{ flex: 1, minWidth: 0, height: 34, padding: '0 10px', borderRadius: 10, border: '1px solid var(--border-soft)', background: 'var(--surface-elevated)', fontSize: 13, fontFamily: 'var(--font-mono)' }}
+                        />
+                        <button
+                          type="button"
+                          className="icon-btn ghost"
+                          style={{ height: 34, padding: '0 9px' }}
+                          aria-label={showKey ? s.aiHideKey : s.aiShowKey}
+                          onClick={() => setShowKey((v) => !v)}
+                        >
+                          {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn ghost"
+                          style={{ height: 34, fontSize: 12 }}
+                          disabled={!keyVal}
+                          onClick={() => {
+                            const nextKeys = { ...cloud.keys };
+                            delete nextKeys[prov];
+                            setShowKey(false);
+                            updateCloudSettings({ keys: nextKeys });
+                          }}
+                        >
+                          <Trash2 size={13} /> {s.aiDeleteKey}
+                        </button>
+                      </div>
+                      {info.keyUrl && (
+                        <a
+                          href={info.keyUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 11.5, color: 'var(--accent)', display: 'inline-block', marginTop: 4 }}
+                        >
+                          {s.aiGetKey} {info.label} ↗
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  {prov === 'ollama' && (
+                    <div>
+                      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{s.aiOllamaUrl}</div>
+                      <input
+                        type="text"
+                       
+                        spellCheck={false}
+                        value={cloud.ollamaUrl}
+                        placeholder={OLLAMA_DEFAULT_URL}
+                        onChange={(e) => updateCloudSettings({ ollamaUrl: e.target.value.trim() })}
+                        style={{ width: '100%', height: 34, padding: '0 10px', borderRadius: 10, border: '1px solid var(--border-soft)', background: 'var(--surface-elevated)', fontSize: 13, fontFamily: 'var(--font-mono)' }}
+                      />
+                      <p style={{ fontSize: 11.5, color: 'var(--ink-muted)', margin: '5px 0 0' }}>{s.aiOllamaHint}</p>
+                    </div>
+                  )}
+
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{s.aiModelLabel}</div>
+                    <input
+                      type="text"
+                     
+                      spellCheck={false}
+                      value={cloud.models[prov] ?? ''}
+                      placeholder={info.defaultModel}
+                      onChange={(e) => updateCloudSettings({ models: { ...cloud.models, [prov]: e.target.value } })}
+                      style={{ width: '100%', height: 34, padding: '0 10px', borderRadius: 10, border: '1px solid var(--border-soft)', background: 'var(--surface-elevated)', fontSize: 13, fontFamily: 'var(--font-mono)' }}
+                    />
+                    <p style={{ fontSize: 11.5, color: 'var(--ink-muted)', margin: '5px 0 0' }}>
+                      {s.aiModelDefaultHint} <code>{info.defaultModel}</code>
+                    </p>
+                  </div>
+
+                  <p style={{ fontSize: 11.5, color: 'var(--ink-muted)', margin: 0 }}>{s.aiKeyPrivacy}</p>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Stage 1: Data — Backup, Restore & Markdown Import */}
           <div

@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpenText,
   Check,
+  Cloud,
   Copy,
+  HardDrive,
   Download,
   FilePlus2,
   PanelTop,
@@ -24,6 +26,17 @@ import {
   startModelDownload,
   subscribeModelState,
 } from '../lib/aiClient';
+import {
+  CLOUD_PROVIDERS,
+  describeCloudError,
+  getActiveModel,
+  isCloudConfigured,
+  loadCloudSettings,
+  streamCloudCompletion,
+  subscribeCloudSettings,
+  updateCloudSettings,
+  type CloudSettings,
+} from '../lib/cloudAI';
 
 interface AIDrawerProps {
   open: boolean;
@@ -136,6 +149,13 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [insertedId, setInsertedId] = useState<string | null>(null);
   const [modelState, setModelState] = useState<ModelDownloadState | null>(null);
+  const [cloud, setCloud] = useState<CloudSettings>(() => loadCloudSettings());
+  const [consentPrompt, setConsentPrompt] = useState<string | null>(null);
+  const [streamingId, setStreamingId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => subscribeCloudSettings(setCloud), []);
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -150,9 +170,98 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
     }
   }, [messages, isGenerating]);
 
-  const sendPrompt = async (text: string, mode: 'auto' | 'terms' = 'auto') => {
+  const runCloud = async (clean: string, settings: CloudSettings) => {
+    const provider = settings.provider;
+    const providerLabel = CLOUD_PROVIDERS[provider].label;
+    const replyId = createId('msg');
+    setMessages((prev) => [
+      ...prev,
+      { id: createId('msg'), role: 'user', content: clean, createdAt: Date.now() },
+      { id: replyId, role: 'assistant', content: '', provider: providerLabel, createdAt: Date.now() },
+    ]);
+    // Чистим поле, только если отправлен именно его текст (быстрые кнопки не трут черновик).
+    setInput((cur) => {
+      if (cur.trim() !== clean) return cur;
+      if (inputRef.current) inputRef.current.style.height = '40px';
+      return '';
+    });
+    setIsGenerating(true);
+    setStreamingId(replyId);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const patchReply = (fn: (m: AIMessage) => AIMessage) =>
+      setMessages((prev) => prev.map((m) => (m.id === replyId ? fn(m) : m)));
+
+    try {
+      await streamCloudCompletion({
+        prompt: clean,
+        note: currentNote,
+        locale,
+        settings,
+        signal: ctrl.signal,
+        onDelta: (chunk) => patchReply((m) => ({ ...m, content: m.content + chunk })),
+      });
+      if (ctrl.signal.aborted) {
+        patchReply((m) => ({ ...m, content: `${m.content}\n\n${s.aiCloudStopped}`.trim() }));
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) {
+        patchReply((m) => ({ ...m, content: `${m.content}\n\n${s.aiCloudStopped}`.trim() }));
+      } else {
+        patchReply((m) => ({
+          ...m,
+          content: describeCloudError(err, provider, locale),
+          capabilityLimited: true,
+          cloudError: true,
+          suggestCloudSettings: true,
+          fallbackPrompt: clean,
+        }));
+        // Не теряем введённый запрос: возвращаем его в поле ввода.
+        setInput((cur) => cur || clean);
+      }
+    } finally {
+      abortRef.current = null;
+      setStreamingId(null);
+      setIsGenerating(false);
+    }
+  };
+
+  const sendPrompt = async (
+    text: string,
+    mode: 'auto' | 'terms' = 'auto',
+    forceOffline = false
+  ) => {
     const clean = text.trim();
     if (!clean || isGenerating) return;
+
+    const settings = loadCloudSettings();
+    const useCloud = !forceOffline && mode !== 'terms' && settings.mode === 'cloud';
+    if (useCloud) {
+      if (!isCloudConfigured(settings)) {
+        setInput(clean);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: createId('msg'),
+            role: 'assistant',
+            content: s.aiCloudNotConfigured,
+            capabilityLimited: true,
+            suggestCloudSettings: true,
+            cloudError: true,
+            fallbackPrompt: clean,
+            createdAt: Date.now(),
+          },
+        ]);
+        return;
+      }
+      if (!settings.consented.includes(settings.provider)) {
+        setInput(clean);
+        setConsentPrompt(clean);
+        return;
+      }
+      await runCloud(clean, settings);
+      return;
+    }
 
     const userMsg: AIMessage = {
       id: createId('msg'),
@@ -161,8 +270,12 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
       createdAt: Date.now(),
     };
     setMessages((prev) => [...prev, userMsg]);
-    setInput('');
-    if (inputRef.current) inputRef.current.style.height = '40px';
+    // Чистим поле, только если отправлен именно его текст (быстрые кнопки не трут черновик).
+    setInput((cur) => {
+      if (cur.trim() !== clean) return cur;
+      if (inputRef.current) inputRef.current.style.height = '40px';
+      return '';
+    });
     setIsGenerating(true);
 
     try {
@@ -217,6 +330,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
   if (!open) return null;
 
   const st = modelState;
+  const cloudMode = cloud.mode === 'cloud';
   const isDownloading = st?.status === 'downloading';
   const isReady = st?.status === 'ready';
 
@@ -270,8 +384,56 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
             <div style={{ fontWeight: 700, fontSize: 15.5, lineHeight: 1.15 }}>
               {s.atelierTab}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>{s.atelierSubtitle}</div>
+            <div style={{ fontSize: 11.5, color: 'var(--ink-muted)' }}>
+              {cloudMode
+                ? `${CLOUD_PROVIDERS[cloud.provider].label} · ${getActiveModel(cloud)}`
+                : s.atelierSubtitle}
+            </div>
           </div>
+        </div>
+
+        <div
+          role="group"
+          aria-label={`${s.aiModeOffline} / ${s.aiModeCloud}`}
+          style={{
+            display: 'flex',
+            marginLeft: 'auto',
+            marginRight: 6,
+            padding: 2,
+            borderRadius: 11,
+            border: '1px solid var(--border-soft)',
+            background: 'var(--surface-primary)',
+          }}
+        >
+          {(['offline', 'cloud'] as const).map((md) => {
+            const active = cloud.mode === md;
+            return (
+              <button
+                key={md}
+                type="button"
+                aria-pressed={active}
+                disabled={isGenerating}
+                onClick={() => updateCloudSettings({ mode: md })}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  height: 26,
+                  padding: '0 8px',
+                  borderRadius: 9,
+                  border: 0,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  background: active ? 'var(--accent)' : 'transparent',
+                  color: active ? 'var(--accent-contrast)' : 'var(--ink-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                {md === 'offline' ? <HardDrive size={11} /> : <Cloud size={11} />}
+                {md === 'offline' ? s.aiModeOffline : s.aiModeCloud}
+              </button>
+            );
+          })}
         </div>
 
         <button type="button" className="icon-btn ghost" onClick={onClose} aria-label="Close">
@@ -279,7 +441,8 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
         </button>
       </div>
 
-      {/* Model Card */}
+      {/* Model Card (offline model; hidden in cloud mode) */}
+      {!cloudMode && (
       <div
         style={{
           padding: '11px 14px',
@@ -368,6 +531,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           </button>
         )}
       </div>
+      )}
 
       {/* Chat Thread */}
       <div
@@ -441,8 +605,25 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
             >
               <div>{m.role === 'assistant' ? renderAIMarkdown(m.content) : m.content}</div>
 
-              {m.role === 'assistant' && m.suggestCloudSettings && onOpenAiSettings && (
-                <div style={{ marginTop: 10 }}>
+              {m.role === 'assistant' && (m.suggestCloudSettings || m.cloudError) && (
+                <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {m.cloudError && m.fallbackPrompt && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ height: 30, fontSize: 12 }}
+                      disabled={isGenerating}
+                      onClick={() => {
+                        const fp = m.fallbackPrompt!;
+                        setInput('');
+                        sendPrompt(fp, 'auto', true);
+                      }}
+                    >
+                      <HardDrive size={13} style={{ color: 'var(--accent)' }} />
+                      <span>{s.aiTryOffline}</span>
+                    </button>
+                  )}
+                  {onOpenAiSettings && (
                   <button
                     type="button"
                     className="icon-btn"
@@ -452,6 +633,7 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                     <Settings2 size={13} style={{ color: 'var(--accent)' }} />
                     <span>{s.openAiSettingsBtn}</span>
                   </button>
+                  )}
                 </div>
               )}
 
@@ -480,7 +662,13 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
                 </div>
               )}
 
-              {m.role === 'assistant' && !m.capabilityLimited && (
+              {m.role === 'assistant' && m.id === streamingId && m.content && (
+                <div style={{ fontSize: 11.5, color: 'var(--ink-muted)', marginTop: 6 }}>
+                  ✦ {m.provider} {s.aiCloudWriting}
+                </div>
+              )}
+
+              {m.role === 'assistant' && !m.capabilityLimited && m.id !== streamingId && m.content && (
                 <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
                   <button
                     type="button"
@@ -527,7 +715,54 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
           ))
         )}
 
-        {isGenerating && (
+        {consentPrompt && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 16,
+              border: '1px solid var(--accent)',
+              background: 'var(--surface-primary)',
+              fontSize: 13,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ fontWeight: 700 }}>{s.aiConsentTitle}</div>
+            <div style={{ color: 'var(--ink-secondary)' }}>
+              {s.aiConsentBody.replace('{provider}', CLOUD_PROVIDERS[cloud.provider].label)}
+            </div>
+            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="icon-btn primary"
+                style={{ height: 32, fontSize: 12.5 }}
+                onClick={() => {
+                  const cur = loadCloudSettings();
+                  const next = updateCloudSettings({
+                    consented: Array.from(new Set([...cur.consented, cur.provider])),
+                  });
+                  const p = consentPrompt;
+                  setConsentPrompt(null);
+                  runCloud(p, next);
+                }}
+              >
+                <Cloud size={13} />
+                <span>{s.aiConsentAccept}</span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn ghost"
+                style={{ height: 32, fontSize: 12.5 }}
+                onClick={() => setConsentPrompt(null)}
+              >
+                {s.backupCancel}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isGenerating && !messages.some((m) => m.id === streamingId && m.content) && (
           <div
             style={{
               alignSelf: 'flex-start',
@@ -625,15 +860,28 @@ export const AIDrawer: React.FC<AIDrawerProps> = ({
             overflowY: 'auto',
           }}
         />
-        <button
-          type="submit"
-          className="icon-btn primary"
-          style={{ height: 40, width: 42, padding: 0, flexShrink: 0 }}
-          disabled={isGenerating || !input.trim()}
-          aria-label="Send"
-        >
-          <Send size={16} />
-        </button>
+        {streamingId ? (
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ height: 40, width: 42, padding: 0, flexShrink: 0, borderColor: 'rgba(196, 62, 51, 0.45)', color: '#b8372d' }}
+            onClick={() => abortRef.current?.abort()}
+            aria-label={s.aiCloudStop}
+            title={s.aiCloudStop}
+          >
+            <Square size={14} fill="currentColor" />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            className="icon-btn primary"
+            style={{ height: 40, width: 42, padding: 0, flexShrink: 0 }}
+            disabled={isGenerating || !input.trim()}
+            aria-label="Send"
+          >
+            <Send size={16} />
+          </button>
+        )}
       </form>
     </aside>
   );

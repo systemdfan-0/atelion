@@ -83,6 +83,8 @@ export interface AIMessage {
   capabilityLimited?: boolean;
   suggestCloudSettings?: boolean;
   fallbackPrompt?: string;
+  cloudError?: boolean;
+  provider?: string;
   createdAt: number;
 }
 
