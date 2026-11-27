@@ -175,6 +175,14 @@ const RU_TEXT = {
   aiCloudStopped: '(остановлено)',
   aiTryOffline: 'Ответить офлайн',
   aiCloudWriting: 'пишет…',
+  tableAddRow: 'Строка',
+  tableAddCol: 'Столбец',
+  tableDeleteRow: 'Удалить строку',
+  tableDeleteCol: 'Удалить столбец',
+  tableCell: 'Ячейка',
+  tableColumn: 'Столбец',
+  slashTableLabel: 'Таблица',
+  slashTableHint: 'Сетка 3×3, Tab — следующая ячейка',
 };
 
 const EN_TEXT: typeof RU_TEXT = {
@@ -323,6 +331,14 @@ const EN_TEXT: typeof RU_TEXT = {
   aiCloudStopped: '(stopped)',
   aiTryOffline: 'Answer offline',
   aiCloudWriting: 'writing…',
+  tableAddRow: 'Row',
+  tableAddCol: 'Column',
+  tableDeleteRow: 'Delete row',
+  tableDeleteCol: 'Delete column',
+  tableCell: 'Cell',
+  tableColumn: 'Column',
+  slashTableLabel: 'Table',
+  slashTableHint: '3×3 grid, Tab moves to the next cell',
 };
 
 export function useStrings(locale: Locale) {

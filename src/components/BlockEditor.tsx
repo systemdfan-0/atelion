@@ -31,7 +31,7 @@ import {
   extractWikiLinks,
   getNoteDisplayTitle,
 } from '../lib/rag';
-import { parseMarkdownToBlocks } from '../lib/share';
+import { createEmptyTableRows, parseMarkdownToBlocks, tableToMarkdownLines } from '../lib/share';
 import { exportTextFile } from '../lib/fileTransfer';
 import { THEME_I18N, useStrings } from '../lib/i18n';
 import { ArtCanvas } from './ArtCanvas';
@@ -217,11 +217,26 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
             checked: opt.blockType === 'todo' ? false : undefined,
             icon: opt.blockType === 'callout' ? '✨' : undefined,
             lang: opt.blockType === 'code' ? 'text' : undefined,
+            rows: opt.blockType === 'table' ? createEmptyTableRows() : undefined,
           };
           const copy = [...note.blocks];
           copy.splice(idx + 1, 0, created);
           onUpdateNote(note.id, { blocks: copy });
           setFocusedBlockId(created.id);
+        } else if (opt.blockType === 'table') {
+          // Одним обновлением: блок → таблица 3×3 и пустой абзац после неё,
+          // чтобы было куда продолжить писать.
+          const idx = note.blocks.findIndex((b) => b.id === targetId);
+          const copy = [...note.blocks];
+          const after: Block = { id: createId('blk'), type: 'paragraph', content: '' };
+          copy[idx] = { ...copy[idx], type: 'table', content: '', rows: createEmptyTableRows() };
+          copy.splice(idx + 1, 0, after);
+          if (cleaned) {
+            // Текст, набранный до «/», остаётся абзацем над таблицей.
+            copy.splice(idx, 0, { id: createId('blk'), type: targetBlock.type, content: cleaned });
+          }
+          onUpdateNote(note.id, { blocks: copy });
+          setFocusedBlockId(null);
         } else {
           onUpdateNote(note.id, {
             blocks: note.blocks.map((b) =>
@@ -285,6 +300,7 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
       else if (b.type === 'quote') lines.push(`> ${b.content}`);
       else if (b.type === 'code') lines.push(`\`\`\`${b.lang || ''}\n${b.content}\n\`\`\``);
       else if (b.type === 'divider') lines.push('---');
+      else if (b.type === 'table') lines.push(...tableToMarkdownLines(b.rows ?? []));
       else lines.push(b.content);
       lines.push('');
     }
@@ -572,6 +588,7 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
             <BlockItem
               key={block.id}
               block={block}
+              locale={locale}
               isFocused={focusedBlockId === block.id}
               onFocus={setFocusedBlockId}
               onBlur={() => {
@@ -724,6 +741,7 @@ export const BlockEditor: React.FC<BlockEditorProps> = ({
 
       {slashState && (
         <SlashMenu
+          locale={locale}
           query={slashState.query}
           position={{ top: slashState.rect.bottom + 6, left: slashState.rect.left }}
           onSelect={handleSelectSlash}

@@ -6,6 +6,7 @@
  * (.atelion.json), ни в ссылки «Поделиться».
  */
 import type { Locale, NotePage } from '../types';
+import { tableToMarkdownLines } from './share';
 
 export type CloudProviderId = 'gemini' | 'openrouter' | 'groq' | 'ollama';
 export type AIMode = 'offline' | 'cloud';
@@ -153,11 +154,8 @@ export function buildSystemPrompt(locale: Locale): string {
 function noteToPlainMarkdown(note: NotePage): string {
   const lines: string[] = [];
   for (const b of note.blocks) {
-    if (b.rows && b.rows.length > 0) {
-      b.rows.forEach((r, i) => {
-        lines.push(`| ${r.join(' | ')} |`);
-        if (i === 0) lines.push(`| ${r.map(() => '---').join(' | ')} |`);
-      });
+    if (b.type === 'table') {
+      lines.push(...tableToMarkdownLines(b.rows ?? []));
       continue;
     }
     if (!b.content && !b.details) continue;

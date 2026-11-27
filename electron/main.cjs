@@ -255,6 +255,12 @@ function syncNotesToVault(notes) {
         else if (b.type === 'code') lines.push(`\`\`\`${b.lang || ''}\n${b.content}\n\`\`\``);
         else if (b.type === 'callout') lines.push(`> ${b.icon || '✨'} ${b.content}`);
         else if (b.type === 'divider') lines.push('---');
+        else if (b.type === 'table' && Array.isArray(b.rows) && b.rows.length > 0) {
+          const esc = (c) => String(c ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>').trim() || ' ';
+          const width = Math.max(1, ...b.rows.map((r) => (Array.isArray(r) ? r.length : 0)));
+          const row = (r) => `| ${Array.from({ length: width }, (_, i) => esc((r || [])[i])).join(' | ')} |`;
+          lines.push(row(b.rows[0]), `| ${Array.from({ length: width }, () => '---').join(' | ')} |`, ...b.rows.slice(1).map(row));
+        }
         else lines.push(b.content || '');
         lines.push('');
       }

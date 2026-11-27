@@ -12,8 +12,10 @@ import {
   ChevronRightSquare,
   Type,
   MessageSquareHeart,
+  Table2,
 } from 'lucide-react';
-import type { BlockType } from '../types';
+import type { BlockType, Locale } from '../types';
+import { useStrings } from '../lib/i18n';
 
 export interface SlashOption {
   id: string;
@@ -23,6 +25,8 @@ export interface SlashOption {
   blockType?: BlockType;
   aiAction?: 'outline' | 'summary';
   icon: React.ReactNode;
+  /** Локализованные подписи (для новых пунктов меню). */
+  i18n?: { label: 'slashTableLabel'; hint: 'slashTableHint' };
 }
 
 export const SLASH_OPTIONS: SlashOption[] = [
@@ -130,6 +134,15 @@ export const SLASH_OPTIONS: SlashOption[] = [
     blockType: 'divider',
     icon: <Minus size={16} />,
   },
+  {
+    id: 'table',
+    label: 'Таблица',
+    hint: 'Сетка 3×3, Tab — следующая ячейка',
+    keywords: 'таблица table tbl сетка grid',
+    blockType: 'table',
+    icon: <Table2 size={16} />,
+    i18n: { label: 'slashTableLabel', hint: 'slashTableHint' },
+  },
 ];
 
 interface SlashMenuProps {
@@ -137,6 +150,7 @@ interface SlashMenuProps {
   position: { top: number; left: number };
   onSelect: (opt: SlashOption) => void;
   onClose: () => void;
+  locale?: Locale;
 }
 
 export const SlashMenu: React.FC<SlashMenuProps> = ({
@@ -144,17 +158,22 @@ export const SlashMenu: React.FC<SlashMenuProps> = ({
   position,
   onSelect,
   onClose,
+  locale = 'ru',
 }) => {
+  const strings = useStrings(locale);
   const [idx, setIdx] = useState(0);
   const q = query.trim().toLowerCase();
+  const options = SLASH_OPTIONS.map((o) =>
+    o.i18n ? { ...o, label: strings[o.i18n.label], hint: strings[o.i18n.hint] } : o
+  );
   const filtered = q
-    ? SLASH_OPTIONS.filter(
+    ? options.filter(
         (o) =>
           o.label.toLowerCase().includes(q) ||
           o.hint.toLowerCase().includes(q) ||
           o.keywords.includes(q)
       )
-    : SLASH_OPTIONS;
+    : options;
 
   useEffect(() => {
     setIdx(0);

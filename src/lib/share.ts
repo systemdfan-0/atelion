@@ -160,6 +160,84 @@ export async function decodeReadNoteFromHash(
   }
 }
 
+/* ------------------------------ Tables ------------------------------------ */
+
+export const DEFAULT_TABLE_SIZE = 3;
+
+export function createEmptyTableRows(rows = DEFAULT_TABLE_SIZE, cols = DEFAULT_TABLE_SIZE): string[][] {
+  return Array.from({ length: rows }, () => Array.from({ length: cols }, () => ''));
+}
+
+/** Приводит rows к прямоугольной форме (хотя бы 1×1). */
+export function normalizeTableRows(rows: unknown): string[][] {
+  const list = Array.isArray(rows) ? rows : [];
+  const clean = list
+    .filter((r): r is unknown[] => Array.isArray(r))
+    .map((r) => r.map((c) => (typeof c === 'string' ? c : c == null ? '' : String(c))));
+  if (clean.length === 0) return createEmptyTableRows();
+  const width = Math.max(1, ...clean.map((r) => r.length));
+  return clean.map((r) => [...r, ...Array.from({ length: width - r.length }, () => '')]);
+}
+
+function escapeTableCell(cell: string): string {
+  return cell.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>').trim();
+}
+
+export function tableToMarkdownLines(rows: string[][]): string[] {
+  const norm = normalizeTableRows(rows);
+  const line = (r: string[]) => `| ${r.map((c) => escapeTableCell(c) || ' ').join(' | ')} |`;
+  return [line(norm[0]), `| ${norm[0].map(() => '---').join(' | ')} |`, ...norm.slice(1).map(line)];
+}
+
+function splitTableRow(line: string): string[] {
+  let body = line.trim();
+  if (body.startsWith('|')) body = body.slice(1);
+  if (body.endsWith('|') && !body.endsWith('\\|')) body = body.slice(0, -1);
+  const cells: string[] = [];
+  let cur = '';
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch === '\\' && body[i + 1] === '|') {
+      cur += '|';
+      i++;
+    } else if (ch === '|') {
+      cells.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur);
+  return cells.map((c) => c.trim().replace(/<br\s*\/?>/gi, '\n'));
+}
+
+const TABLE_SEPARATOR_RE = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?$/;
+
+export function isTableSeparatorLine(line: string): boolean {
+  const t = line.trim();
+  // Требуем «|», чтобы обычный разделитель --- не превращал абзац выше в таблицу.
+  return t.includes('|') && TABLE_SEPARATOR_RE.test(t);
+}
+
+/** Пытается прочитать GFM-таблицу, начиная с lines[start]. */
+export function tryParseMarkdownTable(
+  lines: string[],
+  start: number
+): { rows: string[][]; next: number } | null {
+  const head = lines[start]?.trim() ?? '';
+  const sep = lines[start + 1]?.trim() ?? '';
+  if (!head.includes('|') || !isTableSeparatorLine(sep)) return null;
+  const rows: string[][] = [splitTableRow(head)];
+  let i = start + 2;
+  while (i < lines.length) {
+    const l = lines[i].trim();
+    if (!l || !l.includes('|')) break;
+    rows.push(splitTableRow(l));
+    i++;
+  }
+  return { rows: normalizeTableRows(rows), next: i };
+}
+
 export function parseMarkdownToBlocks(
   markdown: string,
   fallbackTitle = 'Заметка'
@@ -198,6 +276,13 @@ export function parseMarkdownToBlocks(
 
     const line = raw.trim();
     if (!line) continue;
+
+    const table = tryParseMarkdownTable(lines, i);
+    if (table) {
+      blocks.push({ id: createId('blk'), type: 'table', content: '', rows: table.rows });
+      i = table.next - 1;
+      continue;
+    }
 
     if (line.startsWith('# ') && !foundFirstH1) {
       foundFirstH1 = true;

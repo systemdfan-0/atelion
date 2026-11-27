@@ -19,7 +19,8 @@ export type BlockType =
   | 'callout'
   | 'quote'
   | 'code'
-  | 'divider';
+  | 'divider'
+  | 'table';
 
 export interface Block {
   id: string;
@@ -30,6 +31,7 @@ export interface Block {
   details?: string;
   icon?: string;
   lang?: string;
+  /** Только для type === 'table': первая строка — заголовок. */
   rows?: string[][];
 }
 

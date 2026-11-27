@@ -2,6 +2,7 @@ import React from 'react';
 import { BookOpen, Check, ChevronRight, Plus } from 'lucide-react';
 import type { ArtTheme, Locale, NotePage } from '../types';
 import { THEME_I18N, useStrings } from '../lib/i18n';
+import { normalizeTableRows } from '../lib/share';
 import { ArtCanvas } from './ArtCanvas';
 
 interface ReadOnlyNoteViewProps {
@@ -105,6 +106,25 @@ export const ReadOnlyNoteView: React.FC<ReadOnlyNoteViewProps> = ({
             <div className="blocks-stack">
               {note.blocks.map((b) => {
                 if (b.type === 'divider') return <hr key={b.id} className="block-divider" />;
+                if (b.type === 'table') {
+                  const rows = normalizeTableRows(b.rows);
+                  return (
+                    <div key={b.id} className="block-table block-table-static">
+                      <div className="block-table-scroll">
+                        <table>
+                          <thead>
+                            <tr>{rows[0].map((c, i) => <th key={i}>{renderInlineText(c)}</th>)}</tr>
+                          </thead>
+                          <tbody>
+                            {rows.slice(1).map((r, ri) => (
+                              <tr key={ri}>{r.map((c, i) => <td key={i}>{renderInlineText(c)}</td>)}</tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                }
                 if (b.type === 'h1') return <div key={b.id} className="block-type-h1"><div className="block-display">{renderInlineText(b.content)}</div></div>;
                 if (b.type === 'h2') return <div key={b.id} className="block-type-h2"><div className="block-display">{renderInlineText(b.content)}</div></div>;
                 if (b.type === 'h3') return <div key={b.id} className="block-type-h3"><div className="block-display">{renderInlineText(b.content)}</div></div>;

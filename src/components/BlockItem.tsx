@@ -6,7 +6,9 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import type { Block, BlockType } from '../types';
+import type { Block, BlockType, Locale } from '../types';
+import { useStrings } from '../lib/i18n';
+import { normalizeTableRows } from '../lib/share';
 
 const CALLOUT_ICONS = ['✨', '💡', '🔥', '🧭', '📌', '⚠️'];
 
@@ -22,6 +24,7 @@ const PLACEHOLDERS: Record<BlockType, string> = {
   quote: 'Цитата или тезис…',
   code: 'Код…',
   divider: '',
+  table: '',
 };
 
 interface BlockItemProps {
@@ -38,7 +41,164 @@ interface BlockItemProps {
   onCloseWiki: () => void;
   onOpenWikiNote: (title: string) => void;
   onAddBelow: (id: string, rect: DOMRect) => void;
+  locale?: Locale;
 }
+
+interface TableBlockProps {
+  block: Block;
+  locale: Locale;
+  onChange: (id: string, patch: Partial<Block>) => void;
+  onFocusBlock: (id: string) => void;
+  onBlurBlock: () => void;
+}
+
+/** Блок «Таблица»: ячейки редактируются на месте, панель действий видна только при фокусе. */
+const TableBlock: React.FC<TableBlockProps> = ({ block, locale, onChange, onFocusBlock, onBlurBlock }) => {
+  const s = useStrings(locale);
+  const rows = normalizeTableRows(block.rows);
+  const cols = rows[0].length;
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 });
+  const pendingFocus = useRef<{ r: number; c: number } | null>(null);
+
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target || !wrapRef.current) return;
+    pendingFocus.current = null;
+    const el = wrapRef.current.querySelector<HTMLTextAreaElement>(
+      `textarea[data-r="${target.r}"][data-c="${target.c}"]`
+    );
+    el?.focus();
+  });
+
+  useEffect(() => {
+    wrapRef.current?.querySelectorAll<HTMLTextAreaElement>('textarea').forEach(autoResizeTextarea);
+  }, [block.rows]);
+
+  const commit = (next: string[][], focusCell?: { r: number; c: number }) => {
+    if (focusCell) pendingFocus.current = focusCell;
+    onChange(block.id, { rows: next });
+  };
+
+  const setCell = (r: number, c: number, val: string) => {
+    commit(rows.map((row, ri) => (ri === r ? row.map((cell, ci) => (ci === c ? val : cell)) : row)));
+  };
+
+  const addRow = (after = rows.length - 1, focusCol = 0) => {
+    const next = [...rows];
+    next.splice(after + 1, 0, Array.from({ length: cols }, () => ''));
+    commit(next, { r: after + 1, c: focusCol });
+  };
+  const addCol = () => {
+    commit(rows.map((row) => [...row, '']), { r: active.r, c: cols });
+  };
+  const deleteRow = () => {
+    if (rows.length <= 1 || active.r === 0) return;
+    const r = active.r;
+    commit(rows.filter((_, ri) => ri !== r), { r: Math.min(r, rows.length - 2), c: active.c });
+  };
+  const deleteCol = () => {
+    if (cols <= 1) return;
+    const c = active.c;
+    commit(rows.map((row) => row.filter((_, ci) => ci !== c)), { r: active.r, c: Math.min(c, cols - 2) });
+  };
+
+  const focusCell = (r: number, c: number) => {
+    const el = wrapRef.current?.querySelector<HTMLTextAreaElement>(`textarea[data-r="${r}"][data-c="${c}"]`);
+    el?.focus();
+  };
+
+  const onCellKey = (e: React.KeyboardEvent<HTMLTextAreaElement>, r: number, c: number) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (e.shiftKey) {
+        if (c > 0) focusCell(r, c - 1);
+        else if (r > 0) focusCell(r - 1, cols - 1);
+        return;
+      }
+      if (c < cols - 1) focusCell(r, c + 1);
+      else if (r < rows.length - 1) focusCell(r + 1, 0);
+      else addRow(r, 0);
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      if (r < rows.length - 1) focusCell(r + 1, c);
+      else addRow(r, c);
+    }
+  };
+
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
+  return (
+    <div
+      ref={wrapRef}
+      className={`block-table ${focused ? 'focused' : ''}`}
+      onFocus={() => {
+        setFocused(true);
+        onFocusBlock(block.id);
+      }}
+      onBlur={(e) => {
+        if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) {
+          setFocused(false);
+          onBlurBlock();
+        }
+      }}
+    >
+      <div className="block-table-scroll">
+        <table>
+          <tbody>
+            {rows.map((row, r) => (
+              <tr key={r} className={r === 0 ? 'table-head-row' : undefined}>
+                {row.map((cell, c) => {
+                  const Tag = r === 0 ? 'th' : 'td';
+                  return (
+                    <Tag key={c} className={focused && active.r === r && active.c === c ? 'active' : undefined}>
+                      <textarea
+                        rows={1}
+                        data-r={r}
+                        data-c={c}
+                        value={cell}
+                        aria-label={`${s.tableCell} ${r + 1}:${c + 1}`}
+                        placeholder={r === 0 ? `${s.tableColumn} ${c + 1}` : ''}
+                        onFocus={() => setActive({ r, c })}
+                        onChange={(e) => {
+                          autoResizeTextarea(e.target);
+                          setCell(r, c, e.target.value);
+                        }}
+                        onKeyDown={(e) => onCellKey(e, r, c)}
+                      />
+                    </Tag>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {focused && (
+        <div className="block-table-tools" onMouseDown={keepFocus}>
+          <button type="button" className="icon-btn ghost" onClick={() => addRow(active.r, active.c)}>
+            <Plus size={12} /> {s.tableAddRow}
+          </button>
+          <button type="button" className="icon-btn ghost" onClick={addCol}>
+            <Plus size={12} /> {s.tableAddCol}
+          </button>
+          <button
+            type="button"
+            className="icon-btn ghost"
+            disabled={rows.length <= 1 || active.r === 0}
+            onClick={deleteRow}
+          >
+            <Trash2 size={12} /> {s.tableDeleteRow}
+          </button>
+          <button type="button" className="icon-btn ghost" disabled={cols <= 1} onClick={deleteCol}>
+            <Trash2 size={12} /> {s.tableDeleteCol}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 function autoResizeTextarea(el: HTMLTextAreaElement | null) {
   if (!el) return;
@@ -110,6 +270,7 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
     onCloseWiki,
     onOpenWikiNote,
     onAddBelow,
+    locale = 'ru',
   }) => {
     const textareaRef = useRef<HTMLTextAreaElement | null>(null);
     const detailsRef = useRef<HTMLTextAreaElement | null>(null);
@@ -246,6 +407,16 @@ export const BlockItem: React.FC<BlockItemProps> = React.memo(
       switch (block.type) {
         case 'divider':
           return <hr className="block-divider" />;
+        case 'table':
+          return (
+            <TableBlock
+              block={block}
+              locale={locale}
+              onChange={onChange}
+              onFocusBlock={onFocus}
+              onBlurBlock={onBlur}
+            />
+          );
         case 'todo':
           return (
             <div

@@ -19,6 +19,7 @@ import type { AIMessage, Locale, ModelDownloadState, NotePage } from '../types';
 import { createId } from '../lib/storage';
 import { useStrings } from '../lib/i18n';
 import { getNoteDisplayTitle } from '../lib/rag';
+import { tryParseMarkdownTable } from '../lib/share';
 import {
   askAtelier,
   cancelModelDownload,
@@ -70,7 +71,35 @@ function renderFormattedLine(line: string, keyPrefix: number) {
 }
 
 export function renderAIMarkdown(text: string) {
-  return text.split('\n').map((line, i) => {
+  const lines = text.split('\n');
+  const out: React.ReactNode[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const table = tryParseMarkdownTable(lines, i);
+    if (table) {
+      out.push(
+        <div key={`t${i}`} className="ai-table">
+          <table>
+            <thead>
+              <tr>{table.rows[0].map((c, ci) => <th key={ci}>{renderFormattedLine(c, ci)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {table.rows.slice(1).map((r, ri) => (
+                <tr key={ri}>{r.map((c, ci) => <td key={ci}>{renderFormattedLine(c, ci)}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      i = table.next - 1;
+      continue;
+    }
+    out.push(renderAIMarkdownLine(lines[i], i));
+  }
+  return out;
+}
+
+function renderAIMarkdownLine(line: string, i: number): React.ReactNode {
+  {
     const trimmed = line.trim();
     if (!trimmed) return <div key={i} style={{ height: 6 }} />;
     if (trimmed.startsWith('### ')) {
@@ -121,7 +150,7 @@ export function renderAIMarkdown(text: string) {
       );
     }
     return <div key={i}>{renderFormattedLine(line, i)}</div>;
-  });
+  }
 }
 
 function formatMB(bytes: number): string {

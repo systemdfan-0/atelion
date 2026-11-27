@@ -381,7 +381,7 @@ export function isTermsPrompt(prompt: string): boolean {
 /** Блоки заметки в виде «тип + текст» для воркера (заголовки нужны для структуры конспекта). */
 export function noteBlocksForModel(note: NotePage): { type: string; text: string }[] {
   return note.blocks.map((b) => {
-    if (b.rows && b.rows.length > 0) {
+    if (b.type === 'table' && b.rows) {
       return { type: 'table', text: b.rows.map((r) => r.join(' | ')).join('\n') };
     }
     return { type: b.type, text: [b.content, b.details].filter(Boolean).join('\n') };
