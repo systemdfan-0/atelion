@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { NotePage, SparkItem, ThemeId, UserProfile } from '../types';
@@ -20,13 +20,40 @@ export function formatLocalDateStamp(date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+interface AtelierFilesNativePlugin {
+  saveTextFile(opts: { filename: string; mimeType: string; data: string }): Promise<{ saved: boolean; uri?: string }>;
+}
+
+const AtelierFiles = Capacitor.isNativePlatform()
+  ? registerPlugin<AtelierFilesNativePlugin>('AtelierFiles')
+  : null;
+
+/** Чем закончилось сохранение: файл записан, отправлен через «Поделиться» или пользователь отменил. */
+export type ExportResult = 'saved' | 'shared' | 'cancelled';
+
+function safeFileName(filename: string): string {
+  return filename.replace(/[\\/:*?"<>|]+/g, '-');
+}
+
+/**
+ * Сохраняет текстовый файл.
+ * - В браузере и Electron — обычное скачивание.
+ * - На Android `via: 'save'` открывает системный диалог «Сохранить как»,
+ *   `via: 'share'` — меню «Поделиться» (Telegram, Диск…).
+ */
 export async function exportTextFile(
   filename: string,
   content: string,
-  mimeType = 'application/octet-stream'
-): Promise<void> {
+  mimeType = 'application/octet-stream',
+  via: 'save' | 'share' = 'save'
+): Promise<ExportResult> {
   if (Capacitor.isNativePlatform()) {
-    const safeName = filename.replace(/[\\/:*?"<>|]+/g, '-');
+    const safeName = safeFileName(filename);
+    const bareMime = mimeType.split(';')[0].trim() || 'application/octet-stream';
+    if (via === 'save' && AtelierFiles) {
+      const res = await AtelierFiles.saveTextFile({ filename: safeName, mimeType: bareMime, data: content });
+      return res.saved ? 'saved' : 'cancelled';
+    }
     await Filesystem.writeFile({
       path: safeName,
       data: content,
@@ -38,17 +65,18 @@ export async function exportTextFile(
       directory: Directory.Cache,
     });
     try {
-      await Share.share({
+      const res = await Share.share({
         title: safeName,
         url: uri,
         dialogTitle: safeName,
       });
+      // Share не сообщает, дошёл ли файл; activityType пуст, если меню закрыли.
+      return res?.activityType ? 'shared' : 'cancelled';
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (/cancel/i.test(msg)) return;
+      if (/cancel/i.test(msg)) return 'cancelled';
       throw err;
     }
-    return;
   }
 
   const blob = new Blob([content], { type: mimeType });
@@ -61,6 +89,7 @@ export async function exportTextFile(
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return 'saved';
 }
 
 export function buildBackupPayload(workspace: WorkspaceState): AtelionBackupFileV1 {

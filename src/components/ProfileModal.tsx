@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   Info,
   Plug,
+  Share2,
   Sparkles,
   Trash2,
   Upload,
@@ -122,6 +123,31 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [bindStatus, setBindStatus] = useState('');
   const [pendingBackup, setPendingBackup] = useState<AtelionBackupFileV1 | null>(null);
   const [dataNotice, setDataNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  const exportBackup = async (via: 'save' | 'share') => {
+    try {
+      const payload = buildBackupPayload(workspace);
+      const filename = `atelion-backup-${formatLocalDateStamp()}.atelion.json`;
+      const result = await exportTextFile(
+        filename,
+        JSON.stringify(payload, null, 2),
+        'application/json;charset=utf-8',
+        via
+      );
+      if (result === 'saved') {
+        setDataNotice({ kind: 'ok', text: `${s.backupExportDone} (${filename})` });
+      } else if (result === 'shared') {
+        setDataNotice({ kind: 'ok', text: s.backupShareDone });
+      } else {
+        setDataNotice({ kind: 'err', text: s.backupExportCancelled });
+      }
+    } catch (err) {
+      setDataNotice({
+        kind: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
 
   useEffect(() => {
     if (!open) {
@@ -646,27 +672,23 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 type="button"
                 className="icon-btn"
                 style={{ height: 35, fontSize: 12.5 }}
-                onClick={async () => {
-                  try {
-                    const payload = buildBackupPayload(workspace);
-                    const filename = `atelion-backup-${formatLocalDateStamp()}.atelion.json`;
-                    await exportTextFile(
-                      filename,
-                      JSON.stringify(payload, null, 2),
-                      'application/json;charset=utf-8'
-                    );
-                    setDataNotice({ kind: 'ok', text: `${s.backupExportDone} (${filename})` });
-                  } catch (err) {
-                    setDataNotice({
-                      kind: 'err',
-                      text: err instanceof Error ? err.message : String(err),
-                    });
-                  }
-                }}
+                onClick={() => exportBackup('save')}
               >
                 <Download size={14} style={{ color: 'var(--accent)' }} />
                 <span>{s.backupExportBtn}</span>
               </button>
+
+              {IS_NATIVE && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ height: 35, fontSize: 12.5 }}
+                  onClick={() => exportBackup('share')}
+                >
+                  <Share2 size={14} style={{ color: 'var(--accent)' }} />
+                  <span>{s.backupShareBtn}</span>
+                </button>
+              )}
 
               <label className="icon-btn" style={{ height: 35, fontSize: 12.5, cursor: 'pointer' }}>
                 <Upload size={14} style={{ color: 'var(--accent)' }} />
